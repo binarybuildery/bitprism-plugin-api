@@ -31,6 +31,10 @@ jobs:
         if: ${{ !cancelled() }}
         run: cargo test --workspace
 
+      - name: API tests
+        if: ${{ !cancelled() }}
+        run: cargo test -p plugin_api --all-features
+
       - name: Build
         if: ${{ !cancelled() }}
         run: cargo build --workspace --target wasm32-wasip1 --release

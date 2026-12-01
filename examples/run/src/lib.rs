@@ -16,7 +16,7 @@ mod stop;
 #[cfg(test)]
 mod testing;
 
-use plugin_api::{API_VERSION, Alignment, Metadata, ShownAs, TextInput, TextOutput, Variant};
+use plugin_api::{Bits, Metadata, Plugin, ShownAs, Text, TextInput, TextOutput, Variant};
 
 const X86_64: &str = "x86-64";
 
@@ -24,71 +24,46 @@ const X86_64: &str = "x86-64";
 /// inside the time a `text` call has.
 const STEP_LIMIT: u64 = 2_000_000;
 
-fn plugin_metadata() -> Metadata {
-    Metadata {
-        api_version: API_VERSION,
-        name: "Run".to_owned(),
-        version: env!("CARGO_PKG_VERSION").to_owned(),
-        bits_per_cell: 0,
-        sample_text: None,
-        full_width: true,
-        key: None,
-        alignment: Alignment::Left,
-        variants: vec![Variant {
-            shown_as: ShownAs::Text,
-            ..Variant::new(X86_64)
-        }],
-        input_format: None,
-        input_pattern: None,
+pub struct Run;
+
+plugin_api::export!(Run: Text);
+
+impl Plugin for Run {
+    fn metadata() -> Metadata {
+        Metadata::with_variants(
+            "Run",
+            env!("CARGO_PKG_VERSION"),
+            [Variant::new(X86_64, ShownAs::Text)],
+        )
     }
 }
 
 /// Why a leaf cannot run at all, before trying.
-fn unrunnable(variant: Option<&str>, base_bit_addr: u64) -> Option<String> {
+fn unrunnable(input: &TextInput) -> Option<String> {
+    let variant = input.variant.as_deref();
     if variant != Some(X86_64) {
         return Some(format!("no architecture named {variant:?}"));
     }
-    (!base_bit_addr.is_multiple_of(8)).then(|| "code must start on a byte boundary".to_owned())
+    (!input.byte_aligned()).then(|| "code must start on a byte boundary".to_owned())
 }
 
-/// The whole bytes of `bit_count` bits packed in `bits`.
-fn whole_bytes(bits: &[u8], bit_count: u64) -> &[u8] {
-    let len = usize::try_from(bit_count / 8).unwrap_or(usize::MAX);
-    &bits[..len.min(bits.len())]
-}
-
-/// Runs the leaf and writes its console.
-fn text(input: &TextInput) -> TextOutput {
-    if let Some(reason) = unrunnable(input.variant.as_deref(), input.base_bit_addr) {
-        return TextOutput::Invalid { reason };
-    }
-    let bytes = whole_bytes(&input.bits, input.bit_count);
-    match program::load(bytes, input.base_bit_addr / 8) {
-        Ok(cpu) => TextOutput::Lines(console::written(
-            &run::run(cpu, STEP_LIMIT),
-            input.max_lines,
-        )),
-        Err(error) => TextOutput::Invalid {
-            reason: error.to_string(),
-        },
-    }
-}
-
-#[cfg(target_arch = "wasm32")]
-mod exports {
-    use extism_pdk::{FnResult, Json, plugin_fn};
-    use plugin_api::{Metadata, NamedMsgpack, TextInput, TextOutput};
-
-    #[plugin_fn]
-    pub fn metadata(_: ()) -> FnResult<Json<Metadata>> {
-        Ok(Json(super::plugin_metadata()))
-    }
-
-    #[plugin_fn]
-    pub fn text(
-        NamedMsgpack(input): NamedMsgpack<TextInput>,
-    ) -> FnResult<NamedMsgpack<TextOutput>> {
-        Ok(NamedMsgpack(super::text(&input)))
+impl Text for Run {
+    /// Runs the leaf and writes its console.
+    fn text(input: TextInput) -> Result<TextOutput, String> {
+        if let Some(reason) = unrunnable(&input) {
+            return Ok(TextOutput::Invalid { reason });
+        }
+        Ok(
+            match program::load(input.whole_bytes(), input.start() / 8) {
+                Ok(cpu) => TextOutput::Lines(console::written(
+                    &run::run(cpu, STEP_LIMIT),
+                    input.max_lines,
+                )),
+                Err(error) => TextOutput::Invalid {
+                    reason: error.to_string(),
+                },
+            },
+        )
     }
 }
 

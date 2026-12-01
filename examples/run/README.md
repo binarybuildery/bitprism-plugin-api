@@ -30,7 +30,7 @@ It is an example, not a full emulator: no floating point, no dynamic linking, no
 
 ## What it shows you
 
-- **Lines of text**: the variant has `shown_as: text`, and `text` returns lines of colored spans.
+- **Lines of text**: the variant is `ShownAs::Text`, and `text` returns lines of colored spans.
   The program's output is plain, the line about how it ended is colored.
 - **A bigger plugin**: the logic is split into modules (CPU, memory, ELF loading, system calls),
   each with its own tests.

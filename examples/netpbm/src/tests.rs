@@ -1,8 +1,13 @@
+use plugin_api::check;
+
 use super::*;
 
 fn image(bytes: &[u8], variant: &str) -> Image {
     match draw(bytes, Some(variant), u64::MAX) {
-        ImageOutput::Image(image) => image,
+        ImageOutput::Image(image) => {
+            check::image(&image, u64::MAX).unwrap();
+            image
+        }
         ImageOutput::Invalid { reason } => panic!("not drawn: {reason}"),
     }
 }
@@ -104,7 +109,8 @@ fn missing_pixels_and_too_many_pixels_are_refused() {
 
 #[test]
 fn every_variant_is_shown_as_an_image() {
-    let metadata = plugin_metadata();
+    let metadata = Netpbm::metadata();
+    check::metadata(&metadata).unwrap();
 
     let names: Vec<_> = metadata.variants.iter().map(|v| v.name.as_str()).collect();
     assert_eq!(names, ["PBM", "PGM", "PPM"]);
@@ -118,7 +124,31 @@ fn every_variant_is_shown_as_an_image() {
 
 #[test]
 fn a_partial_last_byte_is_left_out() {
-    assert_eq!(whole_bytes(&[1, 2, 3], 20), [1, 2]);
+    let size_of = |bit_count| {
+        Netpbm::image_size(ImageSizeInput {
+            bits: b"P5 2 1 255
+"
+            .to_vec(),
+            bit_count,
+            base_bit_addr: 0,
+            last: true,
+            variant: Some("PGM".to_owned()),
+        })
+    };
+
+    assert_eq!(
+        size_of(11 * 8),
+        Ok(ImageSize::Known {
+            width: 2,
+            height: 1
+        })
+    );
+    assert_eq!(
+        size_of(10 * 8 + 4),
+        Ok(ImageSize::Invalid {
+            reason: "the header is cut off".to_owned()
+        })
+    );
 }
 
 #[test]

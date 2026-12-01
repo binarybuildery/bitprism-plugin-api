@@ -4,7 +4,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::CellColor;
+use crate::Color;
 
 /// All of a text leaf's bits, starting at `base_bit_addr` in the file, for `text`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -43,19 +43,42 @@ pub struct TextLine {
 pub struct TextSpan {
     pub text: String,
     #[serde(default)]
-    pub color: Option<CellColor>,
+    pub color: Option<Color>,
 }
 
 impl TextLine {
-    /// `text` in one color.
+    /// `text` in the default text color.
     #[must_use]
-    pub fn new(text: impl Into<String>, color: Option<CellColor>) -> Self {
+    pub fn new(text: impl Into<String>) -> Self {
         Self {
-            spans: vec![TextSpan {
-                text: text.into(),
-                color,
-            }],
+            spans: vec![TextSpan::new(text)],
         }
+    }
+
+    /// Every span of the line in `color`.
+    #[must_use]
+    pub fn colored(mut self, color: Color) -> Self {
+        for span in &mut self.spans {
+            span.color = Some(color);
+        }
+        self
+    }
+}
+
+impl TextSpan {
+    /// `text` in the default text color.
+    #[must_use]
+    pub fn new(text: impl Into<String>) -> Self {
+        Self {
+            text: text.into(),
+            color: None,
+        }
+    }
+
+    #[must_use]
+    pub const fn colored(mut self, color: Color) -> Self {
+        self.color = Some(color);
+        self
     }
 }
 

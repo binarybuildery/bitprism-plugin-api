@@ -10,11 +10,7 @@ crate-type = ["cdylib"]
 
 [dependencies]
 iced-x86 = { version = "1.22.0", default-features = false, features = ["std", "decoder", "instr_info", "intel"] }
-plugin_api = { git = "https://github.com/binarybuildery/bitprism-plugin-api" }
+plugin_api = { git = "https://github.com/binarybuildery/bitprism-plugin-api", features = ["plugin"] }
 
 [dev-dependencies]
 iced-x86 = { version = "1.22.0", default-features = false, features = ["std", "code_asm"] }
-
-[target.'cfg(target_arch = "wasm32")'.dependencies]
-extism-pdk = "1"
-plugin_api = { git = "https://github.com/binarybuildery/bitprism-plugin-api", features = ["extism"] }

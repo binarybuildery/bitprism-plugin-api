@@ -1,4 +1,4 @@
-use plugin_api::{CellColor, TextLine, TextSpan};
+use plugin_api::{Color, TextLine, TextSpan};
 
 use super::{COLUMNS, Ink, MAX_LINES, lines, written};
 use crate::output::{Output, Stream};
@@ -104,19 +104,13 @@ fn output_keeps_the_default_color_and_the_rest_takes_the_theme_s() {
         lines[0],
         TextLine {
             spans: vec![
-                TextSpan {
-                    text: "a".to_owned(),
-                    color: None,
-                },
-                TextSpan {
-                    text: "b".to_owned(),
-                    color: Some(CellColor::Critical),
-                },
+                TextSpan::new("a"),
+                TextSpan::new("b").colored(Color::Critical),
             ],
         }
     );
     assert_eq!(lines[1], TextLine::default());
-    assert_eq!(lines[2].spans[0].color, Some(CellColor::Success));
+    assert_eq!(lines[2].spans[0].color, Some(Color::Success));
 }
 
 #[test]

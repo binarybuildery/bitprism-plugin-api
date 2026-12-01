@@ -7,8 +7,8 @@ mod header;
 
 use header::{Header, Parsed};
 use plugin_api::{
-    API_VERSION, Alignment, Filter, Image, ImageOutput, ImageSize, Metadata, PixelFormat, ShownAs,
-    Variant,
+    Bits, Filter, Image, ImageInput, ImageOutput, ImageSize, ImageSizeInput, Images, Metadata,
+    PixelFormat, Plugin, ShownAs, Variant,
 };
 
 /// Each variant's name and the magic number its files start with.
@@ -18,25 +18,37 @@ const FORMATS: [(&str, &[u8; 2]); 3] = [("PBM", b"P4"), ("PGM", b"P5"), ("PPM", 
 /// a small one scaled up that far blurs.
 const PIXELATED_UP_TO: u32 = 256;
 
-fn plugin_metadata() -> Metadata {
-    Metadata {
-        api_version: API_VERSION,
-        name: "Netpbm".to_owned(),
-        version: env!("CARGO_PKG_VERSION").to_owned(),
-        bits_per_cell: 0,
-        sample_text: None,
-        full_width: true,
-        key: None,
-        alignment: Alignment::Left,
-        variants: FORMATS
-            .iter()
-            .map(|(name, _)| Variant {
-                shown_as: ShownAs::Image,
-                ..Variant::new(*name)
-            })
-            .collect(),
-        input_format: None,
-        input_pattern: None,
+pub struct Netpbm;
+
+plugin_api::export!(Netpbm: Images);
+
+impl Plugin for Netpbm {
+    fn metadata() -> Metadata {
+        Metadata::with_variants(
+            "Netpbm",
+            env!("CARGO_PKG_VERSION"),
+            FORMATS
+                .iter()
+                .map(|(name, _)| Variant::new(*name, ShownAs::Image)),
+        )
+    }
+}
+
+impl Images for Netpbm {
+    fn image_size(input: ImageSizeInput) -> Result<ImageSize, String> {
+        Ok(size(
+            input.whole_bytes(),
+            input.last,
+            input.variant.as_deref(),
+        ))
+    }
+
+    fn image(input: ImageInput) -> Result<ImageOutput, String> {
+        Ok(draw(
+            input.whole_bytes(),
+            input.variant.as_deref(),
+            input.max_pixels,
+        ))
     }
 }
 
@@ -46,12 +58,6 @@ fn magic_of(variant: Option<&str>) -> Option<&'static [u8; 2]> {
         .iter()
         .find(|(name, _)| Some(*name) == variant)
         .map(|(_, magic)| *magic)
-}
-
-/// The whole bytes of `bit_count` bits packed in `bits`.
-fn whole_bytes(bits: &[u8], bit_count: u64) -> &[u8] {
-    let len = usize::try_from(bit_count / 8).unwrap_or(usize::MAX);
-    &bits[..len.min(bits.len())]
 }
 
 /// The header `bytes` start with, if they are the `variant` format.
@@ -176,41 +182,6 @@ fn samples(header: &Header, raster: &[u8]) -> Option<(PixelFormat, Vec<u8>)> {
         })
         .collect();
     Some((format, pixels))
-}
-
-#[cfg(target_arch = "wasm32")]
-mod exports {
-    use extism_pdk::{FnResult, Json, plugin_fn};
-    use plugin_api::{ImageInput, ImageOutput, ImageSize, ImageSizeInput, Metadata, NamedMsgpack};
-
-    #[plugin_fn]
-    pub fn metadata(_: ()) -> FnResult<Json<Metadata>> {
-        Ok(Json(super::plugin_metadata()))
-    }
-
-    #[plugin_fn]
-    pub fn image_size(
-        NamedMsgpack(input): NamedMsgpack<ImageSizeInput>,
-    ) -> FnResult<NamedMsgpack<ImageSize>> {
-        let bytes = super::whole_bytes(&input.bits, input.bit_count);
-        Ok(NamedMsgpack(super::size(
-            bytes,
-            input.last,
-            input.variant.as_deref(),
-        )))
-    }
-
-    #[plugin_fn]
-    pub fn image(
-        NamedMsgpack(input): NamedMsgpack<ImageInput>,
-    ) -> FnResult<NamedMsgpack<ImageOutput>> {
-        let bytes = super::whole_bytes(&input.bits, input.bit_count);
-        Ok(NamedMsgpack(super::draw(
-            bytes,
-            input.variant.as_deref(),
-            input.max_pixels,
-        )))
-    }
 }
 
 #[cfg(test)]

@@ -9,8 +9,4 @@ license = "MIT OR Apache-2.0"
 crate-type = ["cdylib"]
 
 [dependencies]
-plugin_api = { git = "https://github.com/binarybuildery/bitprism-plugin-api" }
-
-[target.'cfg(target_arch = "wasm32")'.dependencies]
-extism-pdk = "1"
-plugin_api = { git = "https://github.com/binarybuildery/bitprism-plugin-api", features = ["extism"] }
+plugin_api = { git = "https://github.com/binarybuildery/bitprism-plugin-api", features = ["plugin"] }

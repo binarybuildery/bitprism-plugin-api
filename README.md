@@ -51,15 +51,11 @@ and `images` (BMP, PNG, JPEG and more) for images.
    crate-type = ["cdylib"]
 
    [dependencies]
-   plugin_api = { git = "https://github.com/binarybuildery/bitprism-plugin-api" }
-
-   [target.'cfg(target_arch = "wasm32")'.dependencies]
-   extism-pdk = "1"
-   plugin_api = { git = "https://github.com/binarybuildery/bitprism-plugin-api", features = ["extism"] }
+   plugin_api = { git = "https://github.com/binarybuildery/bitprism-plugin-api", tag = "v1", features = ["plugin"] }
    ```
 
-   `extism-pdk` and the `extism` feature are only needed in the `.wasm` build. Leaving them out of
-   the normal build lets `cargo test` run on your machine.
+   The `plugin` feature gives you `plugin_api::export!`. `tag = "v1"` pins the API version (see
+   [Versions](#versions)).
 
 3. Write `src/lib.rs` (see [A first plugin](#a-first-plugin)).
 
@@ -76,33 +72,40 @@ BitPrism loads the plugin again at every start. It also reloads it when the file
 switch back to BitPrism: rebuild, switch back, and the new version is live. Loading a plugin with a
 name already in use from another file asks before replacing it.
 
-`Cargo.lock` remembers which version of `plugin_api` you built against. `cargo update -p plugin_api`
-moves to the newest.
-
 ## A first plugin
 
 This plugin shows 24-bit numbers, as little-endian (`LE`) or big-endian (`BE`), and lets the user
-type new ones. The logic lives in plain functions, so `cargo test` can test them. A small module,
-built only for WebAssembly, makes them the plugin's exports.
+type new ones. A plugin is a type that implements `Plugin`, plus one trait for each thing it can
+do. `export!` turns those traits into the plugin's exports.
 
 ```rust
-use plugin_api::{API_VERSION, Alignment, Cell, EncodeOutput, Metadata, Variant};
+use plugin_api::{
+    Alignment, Bits, Cell, Cells, Color, Encode, EncodeInput, EncodeOutput, Metadata, Plugin,
+    Render, RenderInput, ShownAs, Variant,
+};
 
 const CELL_BITS: u64 = 24;
 
-fn plugin_metadata() -> Metadata {
-    Metadata {
-        api_version: API_VERSION,
-        name: "U24".into(),
-        version: env!("CARGO_PKG_VERSION").into(),
-        bits_per_cell: CELL_BITS,
-        sample_text: Some("16777215".into()),
-        full_width: false,
-        key: None,
-        alignment: Alignment::Right,
-        variants: vec![Variant::new("LE"), Variant::new("BE")],
-        input_format: Some("0 to 16777215".into()),
-        input_pattern: Some("[0-9]{1,8}".into()),
+pub struct U24;
+
+plugin_api::export!(U24: Render, Encode);
+
+impl Plugin for U24 {
+    fn metadata() -> Metadata {
+        let cells = || {
+            ShownAs::Cells(
+                Cells::fixed(CELL_BITS)
+                    .sample_text("16777215")
+                    .alignment(Alignment::Right),
+            )
+        };
+        Metadata::with_variants(
+            "U24",
+            env!("CARGO_PKG_VERSION"),
+            [Variant::new("LE", cells()), Variant::new("BE", cells())],
+        )
+        .input_format("0 to 16777215")
+        .input_pattern("[0-9]{1,8}")
     }
 }
 
@@ -110,128 +113,144 @@ fn big_endian(variant: Option<&str>) -> bool {
     variant == Some("BE")
 }
 
-fn render_cells(bytes: &[u8], bit_count: u64, big_endian: bool) -> Vec<Cell> {
-    (0..bit_count.div_ceil(CELL_BITS))
-        .map(|index| {
-            let start = index * CELL_BITS;
-            let bit_len = (bit_count - start).min(CELL_BITS);
-            let byte = (start / 8) as usize;
-            let text = match bytes.get(byte..byte + 3) {
-                Some(&[a, b, c]) if bit_len == CELL_BITS => {
-                    let [lo, mid, hi] = if big_endian { [c, b, a] } else { [a, b, c] };
-                    u32::from_le_bytes([lo, mid, hi, 0]).to_string()
+impl Render for U24 {
+    fn render(input: RenderInput) -> Result<Vec<Cell>, String> {
+        let big_endian = big_endian(input.variant.as_deref());
+        let cells = (0..input.len().div_ceil(CELL_BITS))
+            .map(|index| {
+                let start = index * CELL_BITS;
+                let bit_len = (input.len() - start).min(CELL_BITS);
+                match input.read_bits(start, 24) {
+                    Some(value) if big_endian => {
+                        Cell::new(bit_len, (value.swap_bytes() >> 40).to_string())
+                    }
+                    Some(value) => Cell::new(bit_len, value.to_string()),
+                    None => Cell::new(bit_len, "?").colored(Color::Muted),
                 }
-                _ => "?".into(),
-            };
-            Cell::new(bit_len, text)
+            })
+            .collect();
+        Ok(cells)
+    }
+}
+
+impl Encode for U24 {
+    fn encode(input: EncodeInput) -> Result<EncodeOutput, String> {
+        let text = input.text.trim();
+        let value: u32 = text
+            .parse()
+            .map_err(|_| format!("not a number: {text:?}"))?;
+        if value >= 1 << 24 {
+            return Err(format!("{value} does not fit in 24 bits"));
+        }
+        let [lo, mid, hi, _] = value.to_le_bytes();
+        let bytes = if big_endian(input.variant.as_deref()) {
+            vec![hi, mid, lo]
+        } else {
+            vec![lo, mid, hi]
+        };
+        Ok(EncodeOutput {
+            bytes,
+            bit_count: CELL_BITS,
         })
-        .collect()
-}
-
-fn encode_text(text: &str, big_endian: bool) -> Result<EncodeOutput, String> {
-    let value: u32 = text.trim().parse().map_err(|_| format!("not a number: {text:?}"))?;
-    if value >= 1 << 24 {
-        return Err(format!("{value} does not fit in 24 bits"));
-    }
-    let [lo, mid, hi, _] = value.to_le_bytes();
-    let bytes = if big_endian { vec![hi, mid, lo] } else { vec![lo, mid, hi] };
-    Ok(EncodeOutput { bytes, bit_count: CELL_BITS })
-}
-
-#[cfg(target_arch = "wasm32")]
-mod exports {
-    use extism_pdk::{Error, FnResult, Json, WithReturnCode, plugin_fn};
-    use plugin_api::{Cell, EncodeInput, EncodeOutput, Metadata, NamedMsgpack, RenderInput};
-
-    #[plugin_fn]
-    pub fn metadata(_: ()) -> FnResult<Json<Metadata>> {
-        Ok(Json(super::plugin_metadata()))
-    }
-
-    #[plugin_fn]
-    pub fn render(
-        NamedMsgpack(input): NamedMsgpack<RenderInput>,
-    ) -> FnResult<NamedMsgpack<Vec<Cell>>> {
-        let big_endian = super::big_endian(input.variant.as_deref());
-        Ok(NamedMsgpack(super::render_cells(&input.bits, input.bit_count, big_endian)))
-    }
-
-    #[plugin_fn]
-    pub fn encode(
-        NamedMsgpack(input): NamedMsgpack<EncodeInput>,
-    ) -> FnResult<NamedMsgpack<EncodeOutput>> {
-        super::encode_text(&input.text, super::big_endian(input.variant.as_deref()))
-            .map(NamedMsgpack)
-            .map_err(|e| WithReturnCode::new(Error::msg(e), 1))
     }
 }
 ```
 
-Two rules for the exports:
+Outside WebAssembly, `export!` writes nothing, so `cargo test` calls the traits directly (see
+[Testing](#testing)).
 
-- `metadata` returns `Json`. BitPrism reads it as JSON first, to check `api_version` and to catch
-  misspelled fields.
-- Every other export takes and returns `plugin_api::NamedMsgpack`. It stores field names, so a newer
-  BitPrism can add fields without breaking your plugin. Do not use `extism_pdk::Msgpack`: it stores
-  fields by position and breaks as soon as one is added.
+Name exactly the traits you implement in `export!`: BitPrism decides what a plugin can do from the
+exports it finds.
+
+**Other languages**: `metadata` takes nothing and returns JSON. Every other export takes and
+returns [msgpack](https://msgpack.org) maps with field names, never fields by position, so a newer
+BitPrism can add fields without breaking your plugin. An error is the call's Extism error. In Rust,
+`export!` does all of this.
 
 ## Exports
 
-These are the functions a plugin can export. Only `metadata` is always needed.
+These are the traits a plugin can implement, and the exports each makes. Only `Plugin` is always
+needed. Every method but `metadata` returns `Result<_, String>` (see [Errors](#errors)).
 
-| Export       | Gets             | Returns        | Needed for              |
-|--------------|------------------|----------------|-------------------------|
-| `metadata`   | nothing          | `Metadata`     | every plugin            |
-| `render`     | `RenderInput`    | `Vec<Cell>`    | [cells](#cells)         |
-| `encode`     | `EncodeInput`    | `EncodeOutput` | [typing values](#typing-values) (optional) |
-| `measure`    | `ScanInput`      | `Vec<u64>`     | [scans](#scans) (optional) |
-| `links`      | `ScanInput`      | `LinksOutput`  | [scans](#scans) (optional) |
-| `graph`      | `GraphInput`     | `GraphOutput`  | [graphs](#graphs)       |
-| `image_size` | `ImageSizeInput` | `ImageSize`    | [images](#images)       |
-| `image`      | `ImageInput`     | `ImageOutput`  | [images](#images)       |
-| `text`       | `TextInput`      | `TextOutput`   | [lines of text](#text)  |
+| Trait     | Export       | Gets             | Returns        | Needed for              |
+|-----------|--------------|------------------|----------------|-------------------------|
+| `Plugin`  | `metadata`   | nothing          | `Metadata`     | every plugin            |
+| `Render`  | `render`     | `RenderInput`    | `Vec<Cell>`    | [cells](#cells)         |
+| `Encode`  | `encode`     | `EncodeInput`    | `EncodeOutput` | [typing values](#typing-values) (optional) |
+| `Measure` | `measure`    | `ScanInput`      | `Vec<u64>`     | [scans](#scans) (optional) |
+| `Links`   | `links`      | `ScanInput`      | `LinksOutput`  | [scans](#scans) (optional) |
+| `Graph`   | `graph`      | `GraphInput`     | `GraphOutput`  | [graphs](#graphs)       |
+| `Images`  | `image_size` | `ImageSizeInput` | `ImageSize`    | [images](#images)       |
+|           | `image`      | `ImageInput`     | `ImageOutput`  |                         |
+| `Text`    | `text`       | `TextInput`      | `TextOutput`   | [lines of text](#text)  |
 
 Everything an export returns must depend only on its input. BitPrism keeps the result until those
 bits change or the plugin is reloaded.
 
 ## Metadata
 
-`metadata` describes the plugin. A field BitPrism does not know is an error, so a typo shows up when
-the plugin loads.
+`metadata` describes the plugin. Build it with `Metadata::new(name, version, shown_as)` for a
+plugin that adds one type, or `Metadata::with_variants(name, version, variants)` for several (see
+[Variants](#variants)). Both set `api_version` to the crate's `API_VERSION`.
 
-| Field           | Meaning |
-|-----------------|---------|
-| `api_version`   | Always `API_VERSION`. See [Versions](#versions). |
-| `name`          | Shown in the menus. No two loaded plugins may share it. Keep it the same across versions, so data typed with it keeps working. |
-| `version`       | Shown when a newer copy of the plugin is about to replace this one. |
-| `bits_per_cell` | Size of each cell in bits, at most 65536. `0` means cells of any size: one cell per row. |
-| `sample_text`   | The widest text a cell can show. BitPrism measures it to size the cells. Optional. |
-| `full_width`    | Each cell takes a whole row. |
-| `key`           | A default key for the type, pressed after the conversion prefix (`c x` in Vim, `ctrl+t x` in Standard). One printable ASCII character. Optional; only for plugins without variants. |
-| `alignment`     | `left`, `center` (default) or `right`. |
-| `variants`      | Several types from one plugin. Optional; see [Variants](#variants). |
-| `input_format`  | What a typed value looks like, such as `a.b.c.d`. Optional; see [Typing values](#typing-values). |
-| `input_pattern` | A regex a typed value must match. Optional; see [Typing values](#typing-values). |
+| Field           | Set with            | Meaning |
+|-----------------|---------------------|---------|
+| `api_version`   | `new`, `with_variants` | Always `API_VERSION` (`1` in JSON). See [Versions](#versions). |
+| `name`          | `new`, `with_variants` | Shown in the menus. No two loaded plugins may share it. Keep it the same across versions, so data typed with it keeps working. |
+| `version`       | `new`, `with_variants` | Shown when a newer copy of the plugin is about to replace this one. |
+| `shown_as`      | `new`               | How the type is shown; see [Shown as](#shown-as). |
+| `variants`      | `with_variants`     | Several types from one plugin; see [Variants](#variants). |
+| `key`           | `.key('x')`         | A default key for the type, pressed after the conversion prefix (`c x` in Vim, `ctrl+t x` in Standard). One printable ASCII character. Only for plugins without variants. |
+| `input_format`  | `.input_format(…)`  | What a typed value looks like, such as `a.b.c.d`. See [Typing values](#typing-values). |
+| `input_pattern` | `.input_pattern(…)` | A regex a typed value must match. See [Typing values](#typing-values). |
+
+In JSON, a field BitPrism does not know is an error, so a typo shows up when the plugin loads. So
+does metadata that breaks a rule, such as a plugin with variants that also sets `shown_as`;
+`check::metadata` finds those in a test (see [Testing](#testing)).
+
+## Shown as
+
+`ShownAs` says how a type is shown, and so which traits it needs:
+
+| `ShownAs`         | JSON                                     | Needs    |
+|-------------------|------------------------------------------|----------|
+| `Cells(Cells)`    | `"shown_as": {"cells": {"bits_per_cell": 32}}` | `Render` |
+| `Graph`           | `"shown_as": "graph"`                    | `Graph`  |
+| `Image`           | `"shown_as": "image"`                    | `Images` |
+| `Text`            | `"shown_as": "text"`                     | `Text`   |
+
+`Cells` describes the cells:
+
+| Field           | Set with                | Meaning |
+|-----------------|-------------------------|---------|
+| `bits_per_cell` | `Cells::fixed(bits)`    | Size of each cell in bits, at most 65536 (`check::MAX_BITS_PER_CELL`). |
+|                 | `Cells::any_size()`     | `0`: cells of any size, one cell per row. |
+| `sample_text`   | `.sample_text(…)`       | The widest text a cell can show. BitPrism measures it to size the cells. Optional. |
+| `full_width`    | `.full_width()`         | Each cell takes a whole row. |
+| `alignment`     | `.alignment(…)`         | `Left`, `Center` (default) or `Right`. |
 
 Changing `bits_per_cell` in a new version breaks data already typed with the old size: it shows an
 error until retyped. If the size must change, give the plugin a new name.
 
 ## Variants
 
-With `variants`, one plugin adds several types, named `plugin variant` (such as `U24 LE` and
-`U24 BE`). They sit in the type menus under a submenu with the plugin's name. Every call says which
-variant it is for in its input's `variant` field; it is `None` for a plugin without variants. Data
-keeps its variant across plugin versions as long as the variant's name stays the same.
+With `Metadata::with_variants`, one plugin adds several types, named `plugin variant` (such as
+`U24 LE` and `U24 BE`). They sit in the type menus under a submenu with the plugin's name. Every
+call says which variant it is for in its input's `variant` field; it is `None` for a plugin without
+variants. Data keeps its variant across plugin versions as long as the variant's name stays the
+same.
 
-| Variant field   | Meaning |
-|-----------------|---------|
-| `name`          | No two variants of the plugin may share it. |
-| `group`         | A submenu for the variant inside the plugin's submenu, such as `x86`. Optional. |
-| `bits_per_cell` | This variant's cell size, if it differs from the plugin's. Optional. |
-| `key`           | Like the plugin's `key`, for this variant. Optional. |
-| `shown_as`      | `cells` (default), [`graph`](#graphs), [`image`](#images) or [`text`](#text). |
+Each variant is `Variant::new(name, shown_as)`, so variants of one plugin can be shown in different
+ways: the `asm` plugin shows each architecture as cells and as a graph.
 
-All variants share the plugin's `sample_text` and `alignment`.
+| Variant field | Set with      | Meaning |
+|---------------|---------------|---------|
+| `name`        | `new`         | No two variants of the plugin may share it. |
+| `shown_as`    | `new`         | How this variant is shown; see [Shown as](#shown-as). |
+| `group`       | `.group(…)`   | A submenu for the variant inside the plugin's submenu, such as `x86`. Optional. |
+| `key`         | `.key('x')`   | Like the plugin's `key`, for this variant. Optional. |
+
+With variants, the plugin itself has no `shown_as` and no `key`.
 
 ## Keys
 
@@ -247,27 +266,39 @@ byte `i / 8`. For data that starts at a whole byte, that is simply the file's by
 how many bits are real; the unused bits of the last byte are zero. `base_bit_addr` is where the first
 bit sits in the file.
 
+Every input with bits implements the `Bits` trait (`use plugin_api::Bits`), so you rarely touch
+`bits` yourself:
+
+| Method                   | Gives |
+|--------------------------|-------|
+| `len()`                  | `bit_count` |
+| `start()`                | `base_bit_addr` |
+| `bit(i)`                 | bit `i`, or `None` past the last |
+| `read_bits(start, count)` | `count` bits (at most 64) from `start` as a number, the first bit the lowest; `None` if they run past the last bit |
+| `whole_bytes()`          | the bytes all of whose bits are the input's, without a partial last byte |
+| `byte_aligned()`         | the bits start on a byte boundary in the file, so `whole_bytes()` are the file's bytes |
+| `is_empty()`             | there are no bits |
+
 `EncodeOutput::bytes` is packed the same way.
 
 ## Cells
 
 `render` turns bits into cells.
 
-**Cells of a fixed size** (`bits_per_cell` above 0): `render` gets one row of cells at a time. Every
-cell is whole, except the last one at the end of the typed data may be shorter. Return exactly one
-`Cell` per cell, each with that cell's `bit_len`. For a short cell, show what you can (the example
-shows `?`).
+**Cells of a fixed size** (`Cells::fixed`): `render` gets whole cells, except that the last one at
+the end of the typed data may be shorter. Return exactly one `Cell` per cell, each with that cell's
+`bit_len`. For a short cell, show what you can (the example shows `?`).
 
-**Cells of any size** (`bits_per_cell: 0`): `render` gets a stretch of bits and returns cells whose
+**Cells of any size** (`Cells::any_size`): `render` gets a stretch of bits and returns cells whose
 `bit_len`s add up to exactly that many bits. BitPrism may later start at any cell, so each cell must
 read the same on its own as after the cells before it.
 
-If the cells do not fit these rules, or `render` returns an error, the row shows a warning sign and
-the error goes to the log once.
+If the cells break these rules, the row shows a warning sign and the reason goes to the log once.
+`check::cells` tests them (see [Testing](#testing)).
 
 **Colors**: `Cell::colored` colors a cell's text from the theme, so it stays readable in light and
-dark mode: `Muted`, `Info`, `Success`, `Caution`, `Critical`, `Keyword` (like an instruction name),
-or `Series(n)`, one of 16 different colors for telling values apart.
+dark mode: `Color::Muted`, `Info`, `Success`, `Caution`, `Critical`, `Keyword` (like an instruction
+name), or `Series(n)`, one of 16 different colors for telling values apart.
 
 **Second column**: `Cell::with_detail` adds text after the main text, such as an instruction's
 operands after its name. It is shown in the normal text color.
@@ -285,7 +316,8 @@ measured while drawing instead, in one call with the [drawing limits](#limits).
 **`measure`** is for cells of any size. Return the `bit_len` of each cell `render` would make, in
 order. Unless `last` is set, stop before a cell that might run past the chunk; the next chunk starts
 where you stopped. BitPrism uses it to lay out large data without rendering all of it. The lengths
-must match `render` exactly. Without `measure`, BitPrism renders to find them.
+must match `render` exactly (`check::same_cuts` tests it). Without `measure`, BitPrism renders to
+find them.
 
 **`links`** finds where cells point, such as a jump to its target. Return each
 `Link { source, target }` as bit positions in the file, with `source` inside the chunk, and
@@ -294,8 +326,8 @@ work with Follow Pointer. Targets outside the file are dropped.
 
 ## Graphs
 
-A variant with `shown_as: graph` is drawn as a control-flow graph: boxes of lines joined by arrows,
-which the user can pan, zoom and drag. The plugin must export `graph`. It runs in the background,
+A type shown as `ShownAs::Graph` is drawn as a control-flow graph: boxes of lines joined by arrows,
+which the user can pan, zoom and drag. The plugin must implement `Graph`. It runs in the background,
 like a scan. The Data Types preview also calls it for a short selection, to show how many boxes and
 arrows it has.
 
@@ -311,14 +343,14 @@ arrows it has.
 - `end_bit_addr`: just past the last line.
 
 Lines must lie inside the bits given and be in order, every block needs at least one line, and there
-may be at most `max_lines` lines and 4 edges per line. Otherwise the graph is refused and none is
-shown. Edges to a block that does not exist are left out. A graph that stops before the end of the
-data is shown cut off.
+may be at most `max_lines` lines and 4 edges per line (`check::EDGES_PER_LINE`). Otherwise the graph
+is refused and none is shown (`check::graph` tests it). Edges to a block that does not exist are
+left out without a word. A graph that stops before the end of the data is shown cut off.
 
 ## Images
 
-A variant with `shown_as: image` is drawn as a picture across the data column, scaled to fit its
-width. The plugin must export `image_size` and `image`. The
+A type shown as `ShownAs::Image` is drawn as a picture across the data column, scaled to fit its
+width. The plugin must implement `Images`, which exports `image_size` and `image`. The
 [`netpbm`](https://github.com/binarybuildery/bitprism-plugin-api/tree/main/examples/netpbm) example
 is a complete one. BitPrism only asks for images it is showing; a folded one waits until it is
 unfolded.
@@ -343,29 +375,30 @@ data, and `last`, set when that is all of it. Return one of:
 
 Or return `Invalid { reason }` when there is no picture. An image wider than `max_width` may be
 scaled down. One with more than `max_pixels` pixels, or with the wrong number of pixels for its
-size, is refused.
+size, is refused (`check::image` tests it).
 
 An image can show anything, not only picture files: a plugin can draw a chart of the values it reads.
 
 ## Text
 
-A variant with `shown_as: text` shows lines of text the plugin writes about the data, such as what a
+A type shown as `ShownAs::Text` shows lines of text the plugin writes about the data, such as what a
 program prints when the
 [`run`](https://github.com/binarybuildery/bitprism-plugin-api/tree/main/examples/run) example runs
-it. The plugin must export `text`. Each line takes one row, in the editor's font, and is cut off at
-the edge of the data column, so wrap long lines yourself. BitPrism only asks for text it is showing;
-until it arrives, the data takes one row.
+it. The plugin must implement `Text`. Each line takes one row, in the editor's font, and is cut off
+at the edge of the data column, so wrap long lines yourself. BitPrism only asks for text it is
+showing; until it arrives, the data takes one row.
 
 `text` runs in the background. It gets a `TextInput`: all of the data (at most 256 MiB),
 `max_lines` (100 000) and `max_line_chars` (1024). Return `TextOutput::Lines`: each `TextLine` is a
-list of `TextSpan`s, each with `text` and an optional `color` (the same colors as cells). Lines and
-characters past the maximums are left out. A tab moves to the next multiple of eight columns; other
-control characters are dropped. Return `Invalid { reason }` when there is nothing to write; the row
-shows the reason. The Data Types preview does not run `text`.
+list of `TextSpan`s, each with `text` and an optional `color` (the same colors as cells).
+`TextLine::new(text)` makes a line of one span, `TextSpan::new(text)` one span, and `.colored(color)`
+colors either. Lines and characters past the maximums are left out. A tab moves to the next
+multiple of eight columns; other control characters are dropped. Return `Invalid { reason }` when
+there is nothing to write; the row shows the reason. The Data Types preview does not run `text`.
 
 ## Typing values
 
-With `encode` exported, editing or inserting on a cell of this type opens a text prompt. The text
+With `Encode` implemented, editing or inserting on a cell of this type opens a text prompt. The text
 goes to `encode`, and the bits it returns are written. When replacing a cell, they must be exactly
 as many bits as the cell, and the prompt starts with the cell's current text. Return an error to
 reject the text; the message shows under the prompt. Without `encode`, the type is read-only.
@@ -378,6 +411,86 @@ Two optional metadata fields help the user type:
   broken pattern stops the plugin from loading.
 
 `encode` must still check the value itself: the pattern cannot tell that `999.1.1.1` is out of range.
+
+## Errors
+
+Every trait method but `metadata` returns `Result<_, String>`. What to return depends on what went
+wrong:
+
+- **The bits are not your format.** That is an answer, not an error. `image_size`, `image` and
+  `text` return `Invalid { reason }`, and the row shows the reason. `render` returns cells that say
+  so, such as a dimmed `?`.
+- **Your plugin failed.** Return `Err`. It is a bug in the plugin: BitPrism writes it to the log and
+  shows a warning sign on the row. An answer that breaks the rules (see [Testing](#testing)) is
+  treated the same way.
+- **The user typed something that is no value.** `encode` returns `Err`; the message shows under
+  the prompt. This is the one `Err` that is not a bug.
+
+Graph edges that name no block are left out without a word.
+
+## Testing
+
+Outside WebAssembly, `export!` writes nothing, so `cargo test` runs on your machine and calls the
+traits directly. Build inputs as plain structs.
+
+`plugin_api::check` holds every rule BitPrism holds answers to, so a test can find a broken answer
+before BitPrism does:
+
+| Check                                              | For |
+|----------------------------------------------------|-----|
+| `check::metadata(&metadata)`                       | names, `shown_as`, keys, cell sizes |
+| `check::cells(&cells, bit_count, bits_per_cell)`   | `render`'s cells cover exactly the bits, each the right size |
+| `check::measured(&lengths, bit_count, last)`       | `measure`'s lengths stay inside the chunk, and cover it when `last` |
+| `check::same_cuts(&lengths, &cells)`               | `measure` cuts the bits as `render` does |
+| `check::links(&output, base_bit_addr, bit_count, last)` | `links` reads inside the chunk and links only from where it read |
+| `check::graph(&output, base_bit_addr, bit_count, max_lines)` | `graph`'s lines, blocks and edges |
+| `check::image(&image, max_pixels)`                 | `image`'s size and pixel count |
+
+Each returns `Err` with the reason when a rule is broken. Tests of the first plugin:
+
+```rust
+#[cfg(test)]
+mod tests {
+    use plugin_api::check;
+
+    use super::*;
+
+    fn render(bits: &[u8], bit_count: u64, variant: &str) -> Vec<Cell> {
+        let input = RenderInput {
+            bits: bits.to_vec(),
+            bit_count,
+            base_bit_addr: 0,
+            variant: Some(variant.to_owned()),
+        };
+        let cells = U24::render(input).unwrap();
+        check::cells(&cells, bit_count, CELL_BITS).unwrap();
+        cells
+    }
+
+    #[test]
+    fn metadata_is_valid() {
+        check::metadata(&U24::metadata()).unwrap();
+    }
+
+    #[test]
+    fn renders_whole_cells_and_a_short_last_one() {
+        let texts: Vec<_> = render(&[1, 0, 0, 0, 0, 1, 7], 56, "BE")
+            .into_iter()
+            .map(|cell| cell.text)
+            .collect();
+        assert_eq!(texts, ["65536", "1", "?"]);
+    }
+
+    #[test]
+    fn encodes_in_the_variant_byte_order() {
+        let input = EncodeInput {
+            text: "65536".to_owned(),
+            variant: Some("LE".to_owned()),
+        };
+        assert_eq!(U24::encode(input).unwrap().bytes, [0, 0, 1]);
+    }
+}
+```
 
 ## Limits
 
@@ -392,22 +505,33 @@ Plugins have no access to files or the network.
 
 ## Logging
 
-`extism_pdk`'s `info!`, `warn!` and `error!` go to BitPrism's log (the log button in the status bar,
-or `:messages`), with the plugin's name in front. `debug!` and `trace!` are dropped. Log lines never
+`plugin_api::log::{info, warn, error}!` take what `format!` takes and go to BitPrism's log (the
+log button in the status bar, or `:messages`), with the plugin's name in front. `debug!` and
+`trace!` are dropped. Outside WebAssembly, as in tests, all five print to stderr. Log lines never
 pop up, so logging on every call is fine while debugging. The log keeps the last 1000 lines.
 
 ## Versions
 
 `api_version` is the `API_VERSION` of the `plugin_api` your plugin was built with. BitPrism loads
-plugins of its own version (8) and older ones back to 7. A newer plugin needs a newer BitPrism.
+plugins of its own version (1) and of older versions it still speaks. A newer plugin needs a newer
+BitPrism.
+
+Each API version has a tag in the plugin API repository, named after it: `v1` is version 1. Pin it
+in `Cargo.toml`:
+
+```toml
+plugin_api = { git = "https://github.com/binarybuildery/bitprism-plugin-api", tag = "v1", features = ["plugin"] }
+```
+
+A tag only moves when you change it, so `cargo update` never bumps your plugin's `api_version`
+behind your back. To move to a new version, change the tag, then fix what the compiler and your
+tests point out.
 
 A new version that only adds optional fields keeps old plugins working; rebuild to use what it adds.
-Plugins built before version 7 must be rebuilt.
 
 | Version | Changes |
 |---------|---------|
-| 8 | text variants and the `text` export |
-| 7 | `shown_as: graph` replaces `graph: true`; image variants with `image_size` and `image` |
+| 1 | first release |
 
 ## Plugins that come with BitPrism
 

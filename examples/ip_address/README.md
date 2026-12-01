@@ -20,10 +20,10 @@ cargo build --target wasm32-wasip1 --release
 
 The simplest complete plugin, in one file:
 
-- **Cells of a fixed size**: each cell is 32 bits (`bits_per_cell: 32`).
+- **Cells of a fixed size**: each cell is 32 bits (`Cells::fixed(32)`).
 - **Typing values**: `encode` turns `a.b.c.d` back into 4 bytes. `input_pattern` stops keys that
   can't make an address, and `encode` still checks each number is at most 255.
-- **A default key**: `key: Some('i')`.
+- **A default key**: `.key('i')`.
 - **Short cells**: a cell cut off at the end of the data shows `?.?.?.?`, dimmed.
 
 See [Cells](../../README.md#cells) and [Typing values](../../README.md#typing-values) in the guide.

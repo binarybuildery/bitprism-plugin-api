@@ -1,7 +1,7 @@
 //! A run shown as a terminal: what the program wrote, wrapped at [`COLUMNS`], then how it ended,
 //! each in a color of the theme.
 
-use plugin_api::{CellColor, TextLine, TextSpan};
+use plugin_api::{Color, TextLine, TextSpan};
 
 use crate::output::Stream;
 use crate::run::Outcome;
@@ -25,13 +25,13 @@ enum Ink {
 
 impl Ink {
     /// Standard output keeps the default text color.
-    const fn color(self) -> Option<CellColor> {
+    const fn color(self) -> Option<Color> {
         match self {
             Self::Out => None,
-            Self::Err | Self::Failed => Some(CellColor::Critical),
-            Self::Note => Some(CellColor::Muted),
-            Self::Ended => Some(CellColor::Success),
-            Self::Stopped => Some(CellColor::Caution),
+            Self::Err | Self::Failed => Some(Color::Critical),
+            Self::Note => Some(Color::Muted),
+            Self::Ended => Some(Color::Success),
+            Self::Stopped => Some(Color::Caution),
         }
     }
 }

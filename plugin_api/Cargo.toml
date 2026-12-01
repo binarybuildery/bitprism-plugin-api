@@ -2,26 +2,19 @@
 edition = "2024"
 name = "plugin_api"
 version = "0.1.0"
-build = false
 publish = false
 license = "MIT OR Apache-2.0"
-autolib = false
-autobins = false
-autoexamples = false
-autotests = false
-autobenches = false
-description = "Messages exchanged between the hex editor and its wasm plugins."
-readme = false
+description = "Messages exchanged between BitPrism and its wasm plugins, and what a plugin implements."
 
 [features]
 extism = [
     "dep:extism-convert",
     "dep:rmp-serde",
 ]
-
-[lib]
-name = "plugin_api"
-path = "src/lib.rs"
+plugin = [
+    "extism",
+    "dep:extism-pdk",
+]
 
 [dependencies.extism-convert]
 version = "1"
@@ -50,4 +43,9 @@ default-features = false
 [dev-dependencies.serde_json]
 version = "1"
 features = ["std"]
+default-features = false
+
+[target.'cfg(target_arch = "wasm32")'.dependencies.extism-pdk]
+version = "1"
+optional = true
 default-features = false

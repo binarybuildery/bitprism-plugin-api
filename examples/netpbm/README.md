@@ -19,7 +19,7 @@ A file that isn't the chosen format says why instead, such as `not a PGM: it sta
 
 ## What it shows you
 
-- **Images**: each variant has `shown_as: image`, so BitPrism draws a picture instead of cells.
+- **Images**: each variant is `ShownAs::Image`, so BitPrism draws a picture instead of cells.
 - **Two steps**: `image_size` reads only the header, so BitPrism can make room before the picture
   exists. It asks for more bytes (`NeedMore`) if the header is longer. `image` then decodes the
   pixels in the background.

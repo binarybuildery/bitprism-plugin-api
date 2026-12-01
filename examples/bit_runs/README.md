@@ -21,7 +21,7 @@ cargo build --target wasm32-wasip1 --release
 
 ## What it shows you
 
-- **Cells of any size**: `bits_per_cell: 0`, so each run is as long as it is. `render` returns
+- **Cells of any size**: `Cells::any_size()`, so each run is as long as it is. `render` returns
   cells whose lengths add up to exactly the bits it was given.
 - **Variants**: two types from one plugin, told apart by `variant` in each call.
 - **Colors**: `Cell::colored` with theme colors (`Info`, `Muted`, `Series(n)`), readable in light

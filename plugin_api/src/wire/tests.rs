@@ -2,7 +2,7 @@ use extism_convert::{FromBytesOwned as _, ToBytes as _};
 use serde_json::json;
 
 use super::NamedMsgpack;
-use crate::{Cell, CellColor};
+use crate::{Cell, Color};
 
 fn decode(value: &serde_json::Value) -> Cell {
     let bytes = rmp_serde::to_vec_named(value).unwrap();
@@ -29,7 +29,7 @@ fn a_reader_defaults_optional_fields_it_misses() {
 
 #[test]
 fn colors_round_trip() {
-    for color in [CellColor::Muted, CellColor::Series(3)] {
+    for color in [Color::Muted, Color::Series(3)] {
         let bytes = NamedMsgpack(Cell::new(8, "a").colored(color))
             .to_bytes()
             .unwrap();
