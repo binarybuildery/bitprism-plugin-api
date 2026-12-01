@@ -411,9 +411,12 @@ Plugins built before version 7 must be rebuilt.
 
 ## Plugins that come with BitPrism
 
-BitPrism comes with the `asm` and `images` plugins in a `plugins` folder beside it. Each is loaded
-once, on the first start that finds it. From then on it is a normal plugin: uninstalling it removes
-it for good.
+BitPrism comes with the plugins listed in `plugins/shipped.txt` (`asm` and `images`), in a
+`plugins` folder beside it. Each is loaded once, on the first start that finds it. From then on it
+is a normal plugin: uninstalling it removes it for good.
+
+A BitPrism built from its own repository loads every plugin in its `plugins/` folder this way
+instead, once built: `bash tools/plugins.sh` builds them all (set `WASI_SDK_PATH` for `asm`).
 
 ## License
 
