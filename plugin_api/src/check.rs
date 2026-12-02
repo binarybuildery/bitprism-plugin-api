@@ -20,7 +20,8 @@ pub const EDGES_PER_LINE: u64 = 4;
 #[non_exhaustive]
 pub enum Broken {
     Metadata(String),
-    /// Cells (rendered or measured) that leave bits uncovered, run past them, or are empty.
+    /// Cells (rendered or measured) that leave bits uncovered, run past them, or are empty, or a
+    /// chunk not the last measured to nothing.
     Coverage {
         covered: u64,
         bits: u64,
@@ -51,6 +52,8 @@ pub enum Broken {
     },
     Graph(&'static str),
     Image(String),
+    /// `image_size` answering a size that cannot be drawn.
+    ImageSize(String),
 }
 
 impl fmt::Display for Broken {
@@ -85,6 +88,9 @@ impl fmt::Display for Broken {
             }
             Self::Graph(reason) => write!(f, "returned a graph that cannot be drawn: {reason}"),
             Self::Image(reason) => write!(f, "returned an image that cannot be drawn: {reason}"),
+            Self::ImageSize(reason) => {
+                write!(f, "returned an image size that cannot be drawn: {reason}")
+            }
         }
     }
 }
@@ -234,8 +240,8 @@ pub fn cells(cells: &[Cell], bit_count: u64, bits_per_cell: u64) -> Result<(), B
     Ok(())
 }
 
-/// `measure`'s lengths for a chunk of `bit_count` bits: non-empty cells inside the chunk,
-/// covering all of it when it is the `last`.
+/// `measure`'s lengths for a chunk of `bit_count` bits: non-empty cells inside the chunk, some
+/// of it, and all of it when it is the `last`.
 ///
 /// # Errors
 /// The first rule `lengths` break.
@@ -277,8 +283,8 @@ pub fn encoded(output: &EncodeOutput) -> Result<(), Broken> {
     Ok(())
 }
 
-/// `links`' answer for a chunk of `bit_count` bits from `base_bit_addr`: it reads inside the
-/// chunk, all of it when it is the `last`, and finds links only where it read.
+/// `links`' answer for a chunk of `bit_count` bits from `base_bit_addr`: it reads some of the
+/// chunk and nothing past it, all of it when it is the `last`, and finds links only where it read.
 ///
 /// # Errors
 /// The first rule `output` breaks.
@@ -354,17 +360,20 @@ pub fn graph(
 /// # Errors
 /// The first rule the size breaks.
 pub fn image_size(width: u32, height: u32, max_pixels: u64) -> Result<(), Broken> {
+    size_fault(width, height, max_pixels).map_or(Ok(()), |fault| Err(Broken::ImageSize(fault)))
+}
+
+fn size_fault(width: u32, height: u32, max_pixels: u64) -> Option<String> {
     let pixels = u64::from(width) * u64::from(height);
     if pixels == 0 {
-        return Err(Broken::Image("it has no pixels".to_owned()));
+        return Some("it has no pixels".to_owned());
     }
-    if pixels > max_pixels {
-        return Err(Broken::Image(format!(
+    (pixels > max_pixels).then(|| {
+        format!(
             "{width}×{height} is more than the {} shown",
             pixel_count(max_pixels)
-        )));
-    }
-    Ok(())
+        )
+    })
 }
 
 /// `image`'s picture: a size [`image_size`] takes, and exactly the bytes that size takes.
@@ -373,7 +382,9 @@ pub fn image_size(width: u32, height: u32, max_pixels: u64) -> Result<(), Broken
 /// The first rule `image` breaks.
 pub fn image(image: &Image, max_pixels: u64) -> Result<(), Broken> {
     let (width, height) = (image.width, image.height);
-    image_size(width, height, max_pixels)?;
+    if let Some(fault) = size_fault(width, height, max_pixels) {
+        return Err(Broken::Image(fault));
+    }
     let pixels = u64::from(width) * u64::from(height);
     let expected = pixels.checked_mul(u64::from(image.format.bytes_per_pixel()));
     if expected != Some(image.pixels.len() as u64) {
@@ -418,7 +429,7 @@ const fn fits(covered: u64, bits: u64, exact: bool) -> bool {
     if exact {
         covered == bits
     } else {
-        covered <= bits
+        covered <= bits && (covered > 0 || bits == 0)
     }
 }
 

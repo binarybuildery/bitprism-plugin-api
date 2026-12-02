@@ -38,7 +38,14 @@ fn a_measured_chunk_may_stop_short_unless_last() {
     assert!(measured(&[8, 8], 20, true).is_err());
     assert!(measured(&[8, 16], 20, false).is_err());
     measured(&[], 0, true).unwrap();
-    measured(&[], 24, false).unwrap();
+    assert_eq!(
+        measured(&[], 24, false),
+        Err(Broken::Coverage {
+            covered: 0,
+            bits: 24
+        })
+    );
+    measured(&[], 0, false).unwrap();
     assert!(measured(&[0, 24], 24, true).is_err());
     assert!(measured(&[u64::MAX, 2], 24, false).is_err());
 }
@@ -74,6 +81,14 @@ fn links_come_only_from_what_was_read() {
             bits: 16
         })
     );
+    assert_eq!(
+        links(&LinksOutput::new(Vec::new(), 0), 100, 16, false),
+        Err(Broken::Read {
+            consumed: 0,
+            bits: 16
+        })
+    );
+    links(&LinksOutput::new(Vec::new(), 0), 100, 0, false).unwrap();
 }
 
 fn line(bit_addr: u64) -> Line {
@@ -118,7 +133,7 @@ fn an_image_size_has_some_pixels_but_not_too_many() {
     assert!(image_size(0, 2, 4).is_err());
     assert_eq!(
         image_size(4, 2, 4).unwrap_err().to_string(),
-        "returned an image that cannot be drawn: 4×2 is more than the 4 pixels shown"
+        "returned an image size that cannot be drawn: 4×2 is more than the 4 pixels shown"
     );
     assert!(
         image_size(8192, 8192, 32 << 20)

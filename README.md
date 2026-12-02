@@ -51,10 +51,10 @@ and `images` (BMP, PNG, JPEG and more) for images.
    crate-type = ["cdylib"]
 
    [dependencies]
-   plugin_api = { git = "https://github.com/binarybuildery/bitprism-plugin-api", tag = "v1.1.0", features = ["plugin"] }
+   plugin_api = { git = "https://github.com/binarybuildery/bitprism-plugin-api", tag = "v1.2.0", features = ["plugin"] }
    ```
 
-   The `plugin` feature gives you `plugin_api::export!`. `tag = "v1.1.0"` pins the release (see
+   The `plugin` feature gives you `plugin_api::export!`. `tag = "v1.2.0"` pins the release (see
    [Versions](#versions)).
 
 3. Write `src/lib.rs` (see [A first plugin](#a-first-plugin)).
@@ -312,14 +312,14 @@ status bar shows its progress, edits wait for it, and the user can cancel it. Da
 measured while drawing instead, in one call with the [drawing limits](#limits).
 
 **`measure`** is for cells of any size. Return the `bit_len` of each cell `render` would make, in
-order. Unless `last` is set, stop before a cell that might run past the chunk; the next chunk starts
-where you stopped. BitPrism uses it to lay out large data without rendering all of it. The lengths
+order. Unless `last` is set, stop before a cell that might run past the chunk, but return at least
+one; the next chunk starts where you stopped. BitPrism uses it to lay out large data without rendering all of it. The lengths
 must match `render` exactly (`check::same_cuts` tests it). Without `measure`, BitPrism renders to
 find them.
 
 **`links`** finds where cells point, such as a jump to its target. Return each
 `Link::new(source, target)` as bit positions in the file, with `source` inside the chunk, and
-`consumed_bits`: how far you read. The next chunk starts there. Links show in the Pointer column and
+`consumed_bits`: how far you read, more than 0. The next chunk starts there. Links show in the Pointer column and
 work with Follow Pointer. Targets outside the file are dropped.
 
 ## Graphs
@@ -445,9 +445,9 @@ before BitPrism does:
 | `check::metadata(&metadata)`                       | names, `shown_as`, keys, cell sizes |
 | `check::exports(&metadata, exists)`                | each way a type is shown has its exports (`plugin_api::exports` names them), typing hints have `encode` |
 | `check::cells(&cells, bit_count, bits_per_cell)`   | `render`'s cells cover exactly the bits, each the right size |
-| `check::measured(&lengths, bit_count, last)`       | `measure`'s lengths stay inside the chunk, and cover it when `last` |
+| `check::measured(&lengths, bit_count, last)`       | `measure`'s lengths cover some of the chunk and stay inside it, all of it when `last` |
 | `check::same_cuts(&lengths, &cells)`               | `measure` cuts the bits as `render` does |
-| `check::links(&output, base_bit_addr, bit_count, last)` | `links` reads inside the chunk and links only from where it read |
+| `check::links(&output, base_bit_addr, bit_count, last)` | `links` reads some of the chunk and stays inside it, and links only from where it read |
 | `check::graph(&output, base_bit_addr, bit_count, max_lines)` | `graph`'s lines, blocks and edges |
 | `check::encoded(&output)`                          | `encode`'s bits lie inside its bytes |
 | `check::image_size(width, height, max_pixels)`     | an `image_size` answer's size |
@@ -524,7 +524,7 @@ Two numbers matter:
 Pin a release in `Cargo.toml`:
 
 ```toml
-plugin_api = { git = "https://github.com/binarybuildery/bitprism-plugin-api", tag = "v1.1.0", features = ["plugin"] }
+plugin_api = { git = "https://github.com/binarybuildery/bitprism-plugin-api", tag = "v1.2.0", features = ["plugin"] }
 ```
 
 A tag never moves, so `cargo update` never changes your plugin's `api_version` behind your back. To
@@ -536,6 +536,7 @@ adds.
 |---------|---------------|---------|
 | 1.0.0 | 1 | first release |
 | 1.1.0 | 1 | `check::Exported` documented; `check::exports` refuses `input_format` or `input_pattern` without `encode` |
+| 1.2.0 | 1 | `check::measured` and `check::links` refuse a chunk read to nothing; `Broken::ImageSize` for `image_size` answers |
 
 ## Plugins that come with BitPrism
 
