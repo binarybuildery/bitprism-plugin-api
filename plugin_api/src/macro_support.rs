@@ -22,7 +22,7 @@ macro_rules! export {
             }
             $($($crate::__export_trait!($exports, $plugin);)+)?
         };
-        impl $crate::macro_support::Exported for $plugin {
+        impl $crate::check::Exported for $plugin {
             const EXPORTS: &'static [&'static [&'static str]] =
                 &[$($($crate::__exports_of!($exports)),+)?];
         }
@@ -94,12 +94,6 @@ macro_rules! __exports_of {
     (Text) => {
         &[$crate::exports::TEXT]
     };
-}
-
-/// What [`crate::export!`] exports for a plugin, for [`crate::check::plugin`].
-pub trait Exported: crate::Plugin {
-    /// The exports of each trait named in `export!`.
-    const EXPORTS: &'static [&'static [&'static str]];
 }
 
 #[cfg(all(feature = "plugin", target_arch = "wasm32"))]

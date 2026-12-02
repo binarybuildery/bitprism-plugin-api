@@ -6,8 +6,8 @@ use std::collections::HashSet;
 use std::error::Error;
 use std::fmt;
 
-use crate::macro_support::Exported;
-use crate::{Cell, EncodeOutput, GraphOutput, Image, LinksOutput, Metadata, ShownAs};
+use crate::exports::ENCODE;
+use crate::{Cell, EncodeOutput, GraphOutput, Image, LinksOutput, Metadata, Plugin, ShownAs};
 
 /// The widest cell a type may declare, so a mistyped size cannot lock the UI.
 pub const MAX_BITS_PER_CELL: u64 = 65_536;
@@ -156,6 +156,13 @@ pub fn metadata(meta: &Metadata) -> Result<(), Broken> {
     Ok(())
 }
 
+/// What [`crate::export!`] exports for a plugin, for [`plugin`]. `export!` implements it; never
+/// implement it by hand.
+pub trait Exported: Plugin {
+    /// The exports of each trait named in `export!`.
+    const EXPORTS: &'static [&'static [&'static str]];
+}
+
 /// A plugin as [`crate::export!`] exports it: its metadata, and the traits named for what its
 /// types show.
 ///
@@ -173,12 +180,17 @@ pub fn plugin<P: Exported>() -> Result<(), Broken> {
     })
 }
 
-/// Metadata whose types each have the exports that show them, `exists` telling which the plugin
-/// has.
+/// Metadata whose types each have the exports that show them, and whose `input_format` and
+/// `input_pattern` come with `encode`, `exists` telling which exports the plugin has.
 ///
 /// # Errors
 /// The first export missing.
 pub fn exports(meta: &Metadata, exists: impl Fn(&str) -> bool) -> Result<(), Broken> {
+    if (meta.input_format.is_some() || meta.input_pattern.is_some()) && !exists(ENCODE) {
+        return Err(Broken::Metadata(
+            "input_format and input_pattern need the encode export".to_owned(),
+        ));
+    }
     match meta
         .types_shown_as()
         .flat_map(ShownAs::exports)

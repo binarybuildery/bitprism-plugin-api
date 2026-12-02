@@ -51,10 +51,10 @@ and `images` (BMP, PNG, JPEG and more) for images.
    crate-type = ["cdylib"]
 
    [dependencies]
-   plugin_api = { git = "https://github.com/binarybuildery/bitprism-plugin-api", tag = "v1.0.0", features = ["plugin"] }
+   plugin_api = { git = "https://github.com/binarybuildery/bitprism-plugin-api", tag = "v1.1.0", features = ["plugin"] }
    ```
 
-   The `plugin` feature gives you `plugin_api::export!`. `tag = "v1.0.0"` pins the release (see
+   The `plugin` feature gives you `plugin_api::export!`. `tag = "v1.1.0"` pins the release (see
    [Versions](#versions)).
 
 3. Write `src/lib.rs` (see [A first plugin](#a-first-plugin)).
@@ -402,7 +402,7 @@ as many bits as the cell, and `bit_count` must fit in `bytes` (`check::encoded` 
 prompt starts with the cell's current text. Return an error to reject the text; the message shows
 under the prompt. Without `encode`, the type is read-only.
 
-Two optional metadata fields help the user type:
+Two optional metadata fields help the user type, and need `Encode`:
 
 - `input_format` is shown under the prompt, and as its placeholder text when replacing.
 - `input_pattern` is a [`regex`](https://docs.rs/regex) the whole text must match. A key that makes a
@@ -441,9 +441,9 @@ before BitPrism does:
 
 | Check                                              | For |
 |----------------------------------------------------|-----|
-| `check::plugin::<MyPlugin>()`                      | the metadata, and that `export!` names the traits its types need |
+| `check::plugin::<MyPlugin>()`                      | the metadata, and that `export!` names the traits it needs |
 | `check::metadata(&metadata)`                       | names, `shown_as`, keys, cell sizes |
-| `check::exports(&metadata, exists)`                | each way a type is shown has its exports (`plugin_api::exports` names them) |
+| `check::exports(&metadata, exists)`                | each way a type is shown has its exports (`plugin_api::exports` names them), typing hints have `encode` |
 | `check::cells(&cells, bit_count, bits_per_cell)`   | `render`'s cells cover exactly the bits, each the right size |
 | `check::measured(&lengths, bit_count, last)`       | `measure`'s lengths stay inside the chunk, and cover it when `last` |
 | `check::same_cuts(&lengths, &cells)`               | `measure` cuts the bits as `render` does |
@@ -514,7 +514,8 @@ Two numbers matter:
 
 - **The release** of `plugin_api`, such as `1.0.0`: its tag in the plugin API repository is
   `v1.0.0`. A new minor release (`1.1.0`) adds helpers and never breaks your code; a new major one
-  (`2.0.0`) may.
+  (`2.0.0`) may. Any change to the protocol, even one that only adds to it, comes in a new major
+  release, so a minor one never changes your plugin's `api_version`.
 - **The protocol version**, `API_VERSION`: what passes between BitPrism and a plugin. Your plugin's
   `api_version` is the one of the release it was built with. BitPrism loads plugins of its own
   version (1) and of older ones it still speaks; a newer plugin needs a newer BitPrism. It only
@@ -523,7 +524,7 @@ Two numbers matter:
 Pin a release in `Cargo.toml`:
 
 ```toml
-plugin_api = { git = "https://github.com/binarybuildery/bitprism-plugin-api", tag = "v1.0.0", features = ["plugin"] }
+plugin_api = { git = "https://github.com/binarybuildery/bitprism-plugin-api", tag = "v1.1.0", features = ["plugin"] }
 ```
 
 A tag never moves, so `cargo update` never changes your plugin's `api_version` behind your back. To
@@ -534,6 +535,7 @@ adds.
 | Release | `api_version` | Changes |
 |---------|---------------|---------|
 | 1.0.0 | 1 | first release |
+| 1.1.0 | 1 | `check::Exported` documented; `check::exports` refuses `input_format` or `input_pattern` without `encode` |
 
 ## Plugins that come with BitPrism
 

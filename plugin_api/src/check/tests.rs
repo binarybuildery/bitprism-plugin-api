@@ -2,7 +2,7 @@ use super::*;
 use crate::exports::{IMAGE_SIZE, TEXT};
 use crate::{
     Block, Cells, Edge, EdgeKind, ImageInput, ImageOutput, ImageSize, ImageSizeInput, Images, Line,
-    Link, PixelFormat, Plugin, Variant,
+    Link, PixelFormat, Variant,
 };
 
 fn cells_of(lengths: &[u64]) -> Vec<Cell> {
@@ -174,6 +174,24 @@ fn each_look_needs_the_exports_that_show_it() {
         export == TEXT
     })
     .unwrap();
+}
+
+#[test]
+fn typing_hints_need_encode() {
+    let cells = || Metadata::new("A", "1", ShownAs::Cells(Cells::fixed(8)));
+    let broken = Err(Broken::Metadata(
+        "input_format and input_pattern need the encode export".to_owned(),
+    ));
+    assert_eq!(
+        exports(&cells().input_format("a.b"), |e| e != ENCODE),
+        broken
+    );
+    assert_eq!(
+        exports(&cells().input_pattern("[0-9]+"), |e| e != ENCODE),
+        broken
+    );
+    exports(&cells().input_pattern("[0-9]+"), |_| true).unwrap();
+    exports(&cells(), |e| e != ENCODE).unwrap();
 }
 
 #[test]
