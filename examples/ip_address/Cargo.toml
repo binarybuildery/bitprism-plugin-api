@@ -9,4 +9,4 @@ license = "MIT OR Apache-2.0"
 crate-type = ["cdylib"]
 
 [dependencies]
-plugin_api = { git = "https://github.com/binarybuildery/bitprism-plugin-api", tag = "v1.0.0", features = ["plugin"] }
+plugin_api = { git = "https://github.com/binarybuildery/bitprism-plugin-api", tag = "v1.1.0", features = ["plugin"] }
