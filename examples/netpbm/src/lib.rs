@@ -7,8 +7,8 @@ mod header;
 
 use header::{Header, Parsed};
 use plugin_api::{
-    Bits, Filter, Image, ImageInput, ImageOutput, ImageSize, ImageSizeInput, Images, Metadata,
-    PixelFormat, Plugin, ShownAs, Variant,
+    Bits, Error, Filter, Image, ImageInput, ImageOutput, ImageSize, ImageSizeInput, Images,
+    Metadata, PixelFormat, Plugin, ShownAs, Variant,
 };
 
 /// Each variant's name and the magic number its files start with.
@@ -35,7 +35,7 @@ impl Plugin for Netpbm {
 }
 
 impl Images for Netpbm {
-    fn image_size(input: ImageSizeInput) -> Result<ImageSize, String> {
+    fn image_size(input: ImageSizeInput) -> Result<ImageSize, Error> {
         Ok(size(
             input.whole_bytes(),
             input.last,
@@ -43,7 +43,7 @@ impl Images for Netpbm {
         ))
     }
 
-    fn image(input: ImageInput) -> Result<ImageOutput, String> {
+    fn image(input: ImageInput) -> Result<ImageOutput, Error> {
         Ok(draw(
             input.whole_bytes(),
             input.variant.as_deref(),
@@ -132,13 +132,7 @@ fn draw(bytes: &[u8], variant: Option<&str>, max_pixels: u64) -> ImageOutput {
     } else {
         Filter::Smooth
     };
-    ImageOutput::Image(Image {
-        width,
-        height,
-        format,
-        pixels,
-        filter,
-    })
+    ImageOutput::Image(Image::new(width, height, format, pixels).filter(filter))
 }
 
 /// A PBM raster: one bit per pixel, 1 black, each row padded to a whole byte.

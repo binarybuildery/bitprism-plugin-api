@@ -102,12 +102,10 @@ fn output_keeps_the_default_color_and_the_rest_takes_the_theme_s() {
     let lines = written(&ran, 100);
     assert_eq!(
         lines[0],
-        TextLine {
-            spans: vec![
-                TextSpan::new("a"),
-                TextSpan::new("b").colored(Color::Critical),
-            ],
-        }
+        TextLine::from_spans(vec![
+            TextSpan::new("a"),
+            TextSpan::new("b").colored(Color::Critical),
+        ])
     );
     assert_eq!(lines[1], TextLine::default());
     assert_eq!(lines[2].spans[0].color, Some(Color::Success));

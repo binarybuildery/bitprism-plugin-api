@@ -51,10 +51,10 @@ and `images` (BMP, PNG, JPEG and more) for images.
    crate-type = ["cdylib"]
 
    [dependencies]
-   plugin_api = { git = "https://github.com/binarybuildery/bitprism-plugin-api", tag = "v1", features = ["plugin"] }
+   plugin_api = { git = "https://github.com/binarybuildery/bitprism-plugin-api", tag = "v1.0.0", features = ["plugin"] }
    ```
 
-   The `plugin` feature gives you `plugin_api::export!`. `tag = "v1"` pins the API version (see
+   The `plugin` feature gives you `plugin_api::export!`. `tag = "v1.0.0"` pins the release (see
    [Versions](#versions)).
 
 3. Write `src/lib.rs` (see [A first plugin](#a-first-plugin)).
@@ -80,8 +80,8 @@ do. `export!` turns those traits into the plugin's exports.
 
 ```rust
 use plugin_api::{
-    Alignment, Bits, Cell, Cells, Color, Encode, EncodeInput, EncodeOutput, Metadata, Plugin,
-    Render, RenderInput, ShownAs, Variant,
+    Alignment, Bits, Cell, Cells, Color, Encode, EncodeInput, EncodeOutput, Error, Metadata,
+    Plugin, Render, RenderInput, ShownAs, Variant,
 };
 
 const CELL_BITS: u64 = 24;
@@ -114,7 +114,7 @@ fn big_endian(variant: Option<&str>) -> bool {
 }
 
 impl Render for U24 {
-    fn render(input: RenderInput) -> Result<Vec<Cell>, String> {
+    fn render(input: RenderInput) -> Result<Vec<Cell>, Error> {
         let big_endian = big_endian(input.variant.as_deref());
         let cells = (0..input.len().div_ceil(CELL_BITS))
             .map(|index| {
@@ -134,13 +134,13 @@ impl Render for U24 {
 }
 
 impl Encode for U24 {
-    fn encode(input: EncodeInput) -> Result<EncodeOutput, String> {
+    fn encode(input: EncodeInput) -> Result<EncodeOutput, Error> {
         let text = input.text.trim();
         let value: u32 = text
             .parse()
             .map_err(|_| format!("not a number: {text:?}"))?;
         if value >= 1 << 24 {
-            return Err(format!("{value} does not fit in 24 bits"));
+            return Err(format!("{value} does not fit in 24 bits").into());
         }
         let [lo, mid, hi, _] = value.to_le_bytes();
         let bytes = if big_endian(input.variant.as_deref()) {
@@ -148,10 +148,7 @@ impl Encode for U24 {
         } else {
             vec![lo, mid, hi]
         };
-        Ok(EncodeOutput {
-            bytes,
-            bit_count: CELL_BITS,
-        })
+        Ok(EncodeOutput::new(bytes, CELL_BITS))
     }
 }
 ```
@@ -170,7 +167,8 @@ BitPrism can add fields without breaking your plugin. An error is the call's Ext
 ## Exports
 
 These are the traits a plugin can implement, and the exports each makes. Only `Plugin` is always
-needed. Every method but `metadata` returns `Result<_, String>` (see [Errors](#errors)).
+needed. Every method but `metadata` returns `Result<_, plugin_api::Error>` (see
+[Errors](#errors)).
 
 | Trait     | Export       | Gets             | Returns        | Needed for              |
 |-----------|--------------|------------------|----------------|-------------------------|
@@ -320,7 +318,7 @@ must match `render` exactly (`check::same_cuts` tests it). Without `measure`, Bi
 find them.
 
 **`links`** finds where cells point, such as a jump to its target. Return each
-`Link { source, target }` as bit positions in the file, with `source` inside the chunk, and
+`Link::new(source, target)` as bit positions in the file, with `source` inside the chunk, and
 `consumed_bits`: how far you read. The next chunk starts there. Links show in the Pointer column and
 work with Follow Pointer. Targets outside the file are dropped.
 
@@ -332,17 +330,17 @@ like a scan. The Data Types preview also calls it for a short selection, to show
 arrows it has.
 
 `graph` gets a `GraphInput`: the first bits of the typed data, at most 64 KiB, and `max_lines`
-(4096). Return a `GraphOutput` with:
+(4096). Return `GraphOutput::new(blocks, edges, end_bit_addr)`:
 
-- `blocks`: the boxes, in address order. Each holds `lines`, and is only entered at its first line.
-  A `Line` has `bit_addr` (the file position of its first bit), its `text`, and an optional `detail`
-  column, like a mnemonic and its operands.
-- `edges`: the arrows between blocks, by their index in `blocks`. `Taken` and `NotTaken` are the two
+- `blocks`: the boxes, in address order. Each (`Block::new(lines)`) is only entered at its first
+  line. A `Line::new(bit_addr, text)` has the file position of its first bit, its text, and an
+  optional `with_detail` column, like a mnemonic and its operands.
+- `edges`: the arrows between blocks (`Edge::new(from, to, kind)`), by their index in `blocks`. `Taken` and `NotTaken` are the two
   ways out of a conditional branch, `Jump` an unconditional one, `Fallthrough` running on into the
   next block.
 - `end_bit_addr`: just past the last line.
 
-Lines must lie inside the bits given and be in order, every block needs at least one line, and there
+Lines must lie inside the bits given and be in order, each at a bit of its own, every block needs at least one line, and there
 may be at most `max_lines` lines and 4 edges per line (`check::EDGES_PER_LINE`). Otherwise the graph
 is refused and none is shown (`check::graph` tests it). Edges to a block that does not exist are
 left out without a word. A graph that stops before the end of the data is shown cut off.
@@ -365,13 +363,13 @@ data, and `last`, set when that is all of it. Return one of:
 - `Invalid { reason }`: there is no picture here; the row shows the reason
 
 **`image`** draws the picture in the background. It gets an `ImageInput`: all of the data (at most
-256 MiB), `max_width` (4096) and `max_pixels` (32 Mi). Return `ImageOutput::Image` with:
+256 MiB), `max_width` (4096) and `max_pixels` (32 Mi). Return
+`ImageOutput::Image(Image::new(width, height, format, pixels))`:
 
-- `width` and `height`
 - `pixels`: row by row from the top left, no gaps between rows
-- `format`: `rgba8`, `rgb8` or `gray8`
-- `filter`: `smooth` (default) blends pixels when scaling; `pixelated` keeps each a sharp square,
-  for pixel art and charts
+- `format`: `PixelFormat::Rgba8`, `Rgb8` or `Gray8`
+- `.filter(…)`: `Filter::Smooth` (default) blends pixels when scaling; `Pixelated` keeps each a
+  sharp square, for pixel art and charts
 
 Or return `Invalid { reason }` when there is no picture. An image wider than `max_width` may be
 scaled down. One with more than `max_pixels` pixels, or with the wrong number of pixels for its
@@ -391,8 +389,8 @@ showing; until it arrives, the data takes one row.
 `text` runs in the background. It gets a `TextInput`: all of the data (at most 256 MiB),
 `max_lines` (100 000) and `max_line_chars` (1024). Return `TextOutput::Lines`: each `TextLine` is a
 list of `TextSpan`s, each with `text` and an optional `color` (the same colors as cells).
-`TextLine::new(text)` makes a line of one span, `TextSpan::new(text)` one span, and `.colored(color)`
-colors either. Lines and characters past the maximums are left out. A tab moves to the next
+`TextLine::new(text)` makes a line of one span, `TextLine::from_spans(spans)` one of several,
+`TextSpan::new(text)` one span, and `.colored(color)` colors either. Lines and characters past the maximums are left out. A tab moves to the next
 multiple of eight columns; other control characters are dropped. Return `Invalid { reason }` when
 there is nothing to write; the row shows the reason. The Data Types preview does not run `text`.
 
@@ -400,8 +398,9 @@ there is nothing to write; the row shows the reason. The Data Types preview does
 
 With `Encode` implemented, editing or inserting on a cell of this type opens a text prompt. The text
 goes to `encode`, and the bits it returns are written. When replacing a cell, they must be exactly
-as many bits as the cell, and the prompt starts with the cell's current text. Return an error to
-reject the text; the message shows under the prompt. Without `encode`, the type is read-only.
+as many bits as the cell, and `bit_count` must fit in `bytes` (`check::encoded` tests it). The
+prompt starts with the cell's current text. Return an error to reject the text; the message shows
+under the prompt. Without `encode`, the type is read-only.
 
 Two optional metadata fields help the user type:
 
@@ -414,8 +413,9 @@ Two optional metadata fields help the user type:
 
 ## Errors
 
-Every trait method but `metadata` returns `Result<_, String>`. What to return depends on what went
-wrong:
+Every trait method but `metadata` returns `Result<_, plugin_api::Error>`, any error boxed: `?`
+takes any error type, and `Err("…".into())` or `Err(format!(…).into())` a message. What to return
+depends on what went wrong:
 
 - **The bits are not your format.** That is an answer, not an error. `image_size`, `image` and
   `text` return `Invalid { reason }`, and the row shows the reason. `render` returns cells that say
@@ -431,19 +431,26 @@ Graph edges that name no block are left out without a word.
 ## Testing
 
 Outside WebAssembly, `export!` writes nothing, so `cargo test` runs on your machine and calls the
-traits directly. Build inputs as plain structs.
+traits directly. Build inputs with `new` and their setters, such as
+`RenderInput::new(bits, bit_count).at(base_bit_addr).variant("LE")`; an input starts at bit 0, for
+no variant, with no limits until you set them (`.last(true)`, `.max_lines(n)`, …). Inputs and
+answers can't be written as struct literals, so a field a later release adds breaks no plugin.
 
 `plugin_api::check` holds every rule BitPrism holds answers to, so a test can find a broken answer
 before BitPrism does:
 
 | Check                                              | For |
 |----------------------------------------------------|-----|
+| `check::plugin::<MyPlugin>()`                      | the metadata, and that `export!` names the traits its types need |
 | `check::metadata(&metadata)`                       | names, `shown_as`, keys, cell sizes |
+| `check::exports(&metadata, exists)`                | each way a type is shown has its exports (`plugin_api::exports` names them) |
 | `check::cells(&cells, bit_count, bits_per_cell)`   | `render`'s cells cover exactly the bits, each the right size |
 | `check::measured(&lengths, bit_count, last)`       | `measure`'s lengths stay inside the chunk, and cover it when `last` |
 | `check::same_cuts(&lengths, &cells)`               | `measure` cuts the bits as `render` does |
 | `check::links(&output, base_bit_addr, bit_count, last)` | `links` reads inside the chunk and links only from where it read |
 | `check::graph(&output, base_bit_addr, bit_count, max_lines)` | `graph`'s lines, blocks and edges |
+| `check::encoded(&output)`                          | `encode`'s bits lie inside its bytes |
+| `check::image_size(width, height, max_pixels)`     | an `image_size` answer's size |
 | `check::image(&image, max_pixels)`                 | `image`'s size and pixel count |
 
 Each returns `Err` with the reason when a rule is broken. Tests of the first plugin:
@@ -456,20 +463,14 @@ mod tests {
     use super::*;
 
     fn render(bits: &[u8], bit_count: u64, variant: &str) -> Vec<Cell> {
-        let input = RenderInput {
-            bits: bits.to_vec(),
-            bit_count,
-            base_bit_addr: 0,
-            variant: Some(variant.to_owned()),
-        };
-        let cells = U24::render(input).unwrap();
+        let cells = U24::render(RenderInput::new(bits, bit_count).variant(variant)).unwrap();
         check::cells(&cells, bit_count, CELL_BITS).unwrap();
         cells
     }
 
     #[test]
-    fn metadata_is_valid() {
-        check::metadata(&U24::metadata()).unwrap();
+    fn exports_what_its_metadata_shows() {
+        check::plugin::<U24>().unwrap();
     }
 
     #[test]
@@ -483,10 +484,7 @@ mod tests {
 
     #[test]
     fn encodes_in_the_variant_byte_order() {
-        let input = EncodeInput {
-            text: "65536".to_owned(),
-            variant: Some("LE".to_owned()),
-        };
+        let input = EncodeInput::new("65536").variant("LE");
         assert_eq!(U24::encode(input).unwrap().bytes, [0, 0, 1]);
     }
 }
@@ -512,26 +510,30 @@ pop up, so logging on every call is fine while debugging. The log keeps the last
 
 ## Versions
 
-`api_version` is the `API_VERSION` of the `plugin_api` your plugin was built with. BitPrism loads
-plugins of its own version (1) and of older versions it still speaks. A newer plugin needs a newer
-BitPrism.
+Two numbers matter:
 
-Each API version has a tag in the plugin API repository, named after it: `v1` is version 1. Pin it
-in `Cargo.toml`:
+- **The release** of `plugin_api`, such as `1.0.0`: its tag in the plugin API repository is
+  `v1.0.0`. A new minor release (`1.1.0`) adds helpers and never breaks your code; a new major one
+  (`2.0.0`) may.
+- **The protocol version**, `API_VERSION`: what passes between BitPrism and a plugin. Your plugin's
+  `api_version` is the one of the release it was built with. BitPrism loads plugins of its own
+  version (1) and of older ones it still speaks; a newer plugin needs a newer BitPrism. It only
+  changes when the protocol does, not with every release.
+
+Pin a release in `Cargo.toml`:
 
 ```toml
-plugin_api = { git = "https://github.com/binarybuildery/bitprism-plugin-api", tag = "v1", features = ["plugin"] }
+plugin_api = { git = "https://github.com/binarybuildery/bitprism-plugin-api", tag = "v1.0.0", features = ["plugin"] }
 ```
 
-A tag only moves when you change it, so `cargo update` never bumps your plugin's `api_version`
-behind your back. To move to a new version, change the tag, then fix what the compiler and your
-tests point out.
+A tag never moves, so `cargo update` never changes your plugin's `api_version` behind your back. To
+move to a newer release, change the tag, then fix what the compiler and your tests point out. A
+protocol version that only adds optional fields keeps old plugins working; rebuild to use what it
+adds.
 
-A new version that only adds optional fields keeps old plugins working; rebuild to use what it adds.
-
-| Version | Changes |
-|---------|---------|
-| 1 | first release |
+| Release | `api_version` | Changes |
+|---------|---------------|---------|
+| 1.0.0 | 1 | first release |
 
 ## Plugins that come with BitPrism
 

@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 /// answered with one [`Cell`] each. With cells of any size, a stretch of bits, answered with the
 /// cells that cover exactly them.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct RenderInput {
     #[serde(with = "serde_bytes")]
     pub bits: Vec<u8>,
@@ -20,6 +21,7 @@ pub struct RenderInput {
 
 /// One rendered cell; the cells of a [`RenderInput`] must cover exactly its `bit_count` bits.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct Cell {
     pub bit_len: u64,
     pub text: String,
@@ -71,6 +73,7 @@ pub enum Color {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct EncodeInput {
     pub text: String,
     /// One of [`crate::Metadata::variants`], or `None` when the plugin declares none.
@@ -79,8 +82,39 @@ pub struct EncodeInput {
 
 /// The bits to write for an [`EncodeInput`]: the first `bit_count` bits of `bytes`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct EncodeOutput {
     #[serde(with = "serde_bytes")]
     pub bytes: Vec<u8>,
     pub bit_count: u64,
+}
+
+bits_input!(RenderInput {});
+
+impl EncodeInput {
+    #[must_use]
+    pub fn new(text: impl Into<String>) -> Self {
+        Self {
+            text: text.into(),
+            variant: None,
+        }
+    }
+
+    /// For `variant`, one of [`crate::Metadata::variants`].
+    #[must_use]
+    pub fn variant(mut self, variant: impl Into<String>) -> Self {
+        self.variant = Some(variant.into());
+        self
+    }
+}
+
+impl EncodeOutput {
+    /// The first `bit_count` bits of `bytes`.
+    #[must_use]
+    pub fn new(bytes: impl Into<Vec<u8>>, bit_count: u64) -> Self {
+        Self {
+            bytes: bytes.into(),
+            bit_count,
+        }
+    }
 }

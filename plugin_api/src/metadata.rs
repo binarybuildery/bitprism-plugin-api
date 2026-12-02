@@ -3,7 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::API_VERSION;
+use crate::{API_VERSION, exports};
 
 /// The plugin's name and version, and either the one type it adds ([`Self::new`]) or its
 /// variants ([`Self::with_variants`]).
@@ -158,12 +158,32 @@ pub enum ShownAs {
 }
 
 impl ShownAs {
+    /// How the type cuts and lays out its cells, when it is shown as cells.
+    #[must_use]
+    pub const fn cells(&self) -> Option<&Cells> {
+        match self {
+            Self::Cells(cells) => Some(cells),
+            Self::Graph | Self::Image | Self::Text => None,
+        }
+    }
+
     /// The type's bits per cell: `0` for cells of any size, and for a type not shown as cells.
     #[must_use]
     pub const fn bits_per_cell(&self) -> u64 {
+        match self.cells() {
+            Some(cells) => cells.bits_per_cell,
+            None => 0,
+        }
+    }
+
+    /// The exports that show the type.
+    #[must_use]
+    pub const fn exports(&self) -> &'static [&'static str] {
         match self {
-            Self::Cells(cells) => cells.bits_per_cell,
-            Self::Graph | Self::Image | Self::Text => 0,
+            Self::Cells(_) => &[exports::RENDER],
+            Self::Graph => &[exports::GRAPH],
+            Self::Image => &[exports::IMAGE_SIZE, exports::IMAGE],
+            Self::Text => &[exports::TEXT],
         }
     }
 }

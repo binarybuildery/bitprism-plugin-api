@@ -29,10 +29,16 @@ pub trait Bits {
         if count > u64::BITS || start.checked_add(u64::from(count))? > self.len() {
             return None;
         }
-        (0..u64::from(count)).try_fold(0, |value, offset| {
-            let bit = u64::from(self.bit(start + offset)?);
-            Some(value | (bit << offset))
-        })
+        if count == 0 {
+            return Some(0);
+        }
+        let first = usize::try_from(start / 8).ok()?;
+        let shift = start % 8;
+        let span = usize::try_from((shift + u64::from(count)).div_ceil(8)).ok()?;
+        let mut word = [0_u8; 16];
+        word[..span].copy_from_slice(self.packed().get(first..first.checked_add(span)?)?);
+        let value = u128::from_le_bytes(word) >> shift;
+        u64::try_from(value & ((1_u128 << count) - 1)).ok()
     }
 
     /// The bytes every bit of which is the input's, leaving out a last partial one.

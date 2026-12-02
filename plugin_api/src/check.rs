@@ -6,7 +6,8 @@ use std::collections::HashSet;
 use std::error::Error;
 use std::fmt;
 
-use crate::{Cell, GraphOutput, Image, LinksOutput, Metadata, ShownAs};
+use crate::macro_support::Exported;
+use crate::{Cell, EncodeOutput, GraphOutput, Image, LinksOutput, Metadata, ShownAs};
 
 /// The widest cell a type may declare, so a mistyped size cannot lock the UI.
 pub const MAX_BITS_PER_CELL: u64 = 65_536;
@@ -34,9 +35,19 @@ pub enum Broken {
     Cuts {
         index: usize,
     },
+    /// `links` reading none of its chunk, past its end, or not to the end of the last one.
+    Read {
+        consumed: u64,
+        bits: u64,
+    },
     /// A link from a cell outside the bits read.
     LinkOutside {
         source: u64,
+    },
+    /// `encode`'s bits run past its bytes.
+    Encoded {
+        bit_count: u64,
+        bytes: usize,
     },
     Graph(&'static str),
     Image(String),
@@ -60,11 +71,17 @@ impl fmt::Display for Broken {
             Self::Cuts { index } => {
                 write!(f, "measure and render cut cell {index} differently")
             }
+            Self::Read { consumed, bits } => {
+                write!(f, "read {consumed} of the {bits} bits it was given")
+            }
             Self::LinkOutside { source } => {
                 write!(
                     f,
                     "returned a link from bit {source}, outside the bits it read"
                 )
+            }
+            Self::Encoded { bit_count, bytes } => {
+                write!(f, "returned {bit_count} bits in {bytes} bytes")
             }
             Self::Graph(reason) => write!(f, "returned a graph that cannot be drawn: {reason}"),
             Self::Image(reason) => write!(f, "returned an image that cannot be drawn: {reason}"),
@@ -139,25 +156,59 @@ pub fn metadata(meta: &Metadata) -> Result<(), Broken> {
     Ok(())
 }
 
+/// A plugin as [`crate::export!`] exports it: its metadata, and the traits named for what its
+/// types show.
+///
+/// # Errors
+/// The first rule the metadata breaks, or the first export missing.
+pub fn plugin<P: Exported>() -> Result<(), Broken> {
+    let meta = P::metadata();
+    metadata(&meta)?;
+    exports(&meta, |export| {
+        P::EXPORTS
+            .iter()
+            .copied()
+            .flatten()
+            .any(|&name| name == export)
+    })
+}
+
+/// Metadata whose types each have the exports that show them, `exists` telling which the plugin
+/// has.
+///
+/// # Errors
+/// The first export missing.
+pub fn exports(meta: &Metadata, exists: impl Fn(&str) -> bool) -> Result<(), Broken> {
+    match meta
+        .types_shown_as()
+        .flat_map(ShownAs::exports)
+        .find(|export| !exists(export))
+    {
+        Some(export) => Err(Broken::Metadata(format!(
+            "its types need the {export} export"
+        ))),
+        None => Ok(()),
+    }
+}
+
 /// `render`'s cells for `bit_count` bits: non-empty cells covering exactly them, and with a fixed
 /// `bits_per_cell` (not `0`), each that long but for a shorter last one.
 ///
 /// # Errors
 /// The first rule `cells` break.
 pub fn cells(cells: &[Cell], bit_count: u64, bits_per_cell: u64) -> Result<(), Broken> {
-    let lengths: Vec<u64> = cells.iter().map(|cell| cell.bit_len).collect();
-    if lengths.is_empty() {
+    if cells.is_empty() {
         return Err(Broken::Coverage {
             covered: 0,
             bits: bit_count,
         });
     }
-    covered(&lengths, bit_count, true)?;
+    covered(cells.iter().map(|cell| cell.bit_len), bit_count, true)?;
     if bits_per_cell == 0 {
         return Ok(());
     }
     let mut start = 0;
-    for (index, &bit_len) in lengths.iter().enumerate() {
+    for (index, bit_len) in cells.iter().map(|cell| cell.bit_len).enumerate() {
         let expected = bits_per_cell.min(bit_count - start);
         if bit_len != expected {
             return Err(Broken::CellSize {
@@ -177,7 +228,7 @@ pub fn cells(cells: &[Cell], bit_count: u64, bits_per_cell: u64) -> Result<(), B
 /// # Errors
 /// The first rule `lengths` break.
 pub fn measured(lengths: &[u64], bit_count: u64, last: bool) -> Result<(), Broken> {
-    covered(lengths, bit_count, last)
+    covered(lengths.iter().copied(), bit_count, last)
 }
 
 /// `measure` cut the bits as `render` did: the same lengths, in the same order.
@@ -199,6 +250,21 @@ pub fn same_cuts(measured: &[u64], rendered: &[Cell]) -> Result<(), Broken> {
     }
 }
 
+/// `encode`'s answer: its bits lie inside its bytes.
+///
+/// # Errors
+/// [`Broken::Encoded`] when they run past them.
+pub fn encoded(output: &EncodeOutput) -> Result<(), Broken> {
+    let bytes = output.bytes.len();
+    if output.bit_count.div_ceil(8) > bytes as u64 {
+        return Err(Broken::Encoded {
+            bit_count: output.bit_count,
+            bytes,
+        });
+    }
+    Ok(())
+}
+
 /// `links`' answer for a chunk of `bit_count` bits from `base_bit_addr`: it reads inside the
 /// chunk, all of it when it is the `last`, and finds links only where it read.
 ///
@@ -211,9 +277,9 @@ pub fn links(
     last: bool,
 ) -> Result<(), Broken> {
     let consumed = output.consumed_bits;
-    if consumed > bit_count || (last && consumed != bit_count) {
-        return Err(Broken::Coverage {
-            covered: consumed,
+    if !fits(consumed, bit_count, last) {
+        return Err(Broken::Read {
+            consumed,
             bits: bit_count,
         });
     }
@@ -231,8 +297,8 @@ pub fn links(
 }
 
 /// `graph`'s answer for `bit_count` bits from `base_bit_addr`: it ends inside them, has at most
-/// `max_lines` lines and [`EDGES_PER_LINE`] edges per line, no empty block, and its lines in order
-/// before its end.
+/// `max_lines` lines and [`EDGES_PER_LINE`] edges per line, no empty block, and its lines in order,
+/// each at a bit of its own, before its end.
 ///
 /// # Errors
 /// The first rule `output` breaks.
@@ -254,63 +320,93 @@ pub fn graph(
     if output.edges.len() as u64 > lines.saturating_mul(EDGES_PER_LINE) {
         return Err(Broken::Graph("it has more edges than its lines can branch"));
     }
-    let mut at = base_bit_addr;
+    let mut next = base_bit_addr;
     for block in &output.blocks {
         if block.lines.is_empty() {
             return Err(Broken::Graph("a block has no lines"));
         }
         for line in &block.lines {
-            if line.bit_addr < at || line.bit_addr >= end {
+            if line.bit_addr < next || line.bit_addr >= end {
                 return Err(Broken::Graph(
-                    "a line lies outside the bits it read or out of order",
+                    "a line lies outside the bits it read, out of order or on another's bit",
                 ));
             }
-            at = line.bit_addr;
+            next = line.bit_addr + 1;
         }
     }
     Ok(())
 }
 
-/// `image`'s picture: some pixels, at most `max_pixels`, and exactly the bytes its size takes.
+/// An image `width` by `height`, as `image_size` reads it: some pixels, at most `max_pixels`.
 ///
 /// # Errors
-/// The first rule `image` breaks.
-pub fn image(image: &Image, max_pixels: u64) -> Result<(), Broken> {
-    let (width, height) = (image.width, image.height);
+/// The first rule the size breaks.
+pub fn image_size(width: u32, height: u32, max_pixels: u64) -> Result<(), Broken> {
     let pixels = u64::from(width) * u64::from(height);
     if pixels == 0 {
         return Err(Broken::Image("it has no pixels".to_owned()));
     }
     if pixels > max_pixels {
         return Err(Broken::Image(format!(
-            "{width}×{height} is more than the {max_pixels} pixels shown"
-        )));
-    }
-    let expected = pixels * u64::from(image.format.bytes_per_pixel());
-    if image.pixels.len() as u64 != expected {
-        return Err(Broken::Image(format!(
-            "{} bytes of pixels where {width}×{height} takes {expected}",
-            image.pixels.len()
+            "{width}×{height} is more than the {} shown",
+            pixel_count(max_pixels)
         )));
     }
     Ok(())
 }
 
-/// Non-empty `lengths` that stay inside `bits`, covering all of them when `exact`.
-fn covered(lengths: &[u64], bits: u64, exact: bool) -> Result<(), Broken> {
-    let covered = lengths
-        .iter()
-        .try_fold(0_u64, |sum, length| sum.checked_add(*length))
-        .unwrap_or(u64::MAX);
-    let fits = if exact {
-        covered == bits
+/// `image`'s picture: a size [`image_size`] takes, and exactly the bytes that size takes.
+///
+/// # Errors
+/// The first rule `image` breaks.
+pub fn image(image: &Image, max_pixels: u64) -> Result<(), Broken> {
+    let (width, height) = (image.width, image.height);
+    image_size(width, height, max_pixels)?;
+    let pixels = u64::from(width) * u64::from(height);
+    let expected = pixels.checked_mul(u64::from(image.format.bytes_per_pixel()));
+    if expected != Some(image.pixels.len() as u64) {
+        return Err(Broken::Image(format!(
+            "{} bytes of pixels where {width}×{height} takes {}",
+            image.pixels.len(),
+            expected.map_or_else(|| "more".to_owned(), |bytes| bytes.to_string())
+        )));
+    }
+    Ok(())
+}
+
+/// `pixels` as people read it: in megapixels when a whole number of them.
+fn pixel_count(pixels: u64) -> String {
+    const MEGAPIXEL: u64 = 1 << 20;
+    if pixels >= MEGAPIXEL && pixels.is_multiple_of(MEGAPIXEL) {
+        format!("{} megapixels", pixels / MEGAPIXEL)
     } else {
-        covered <= bits
-    };
-    if fits && !lengths.contains(&0) {
+        format!("{pixels} pixels")
+    }
+}
+
+/// Non-empty `lengths` that stay inside `bits`, covering all of them when `exact`.
+fn covered(lengths: impl IntoIterator<Item = u64>, bits: u64, exact: bool) -> Result<(), Broken> {
+    let mut empty = false;
+    let covered = lengths
+        .into_iter()
+        .try_fold(0_u64, |sum, length| {
+            empty |= length == 0;
+            sum.checked_add(length)
+        })
+        .unwrap_or(u64::MAX);
+    if fits(covered, bits, exact) && !empty {
         Ok(())
     } else {
         Err(Broken::Coverage { covered, bits })
+    }
+}
+
+/// `covered` bits stay inside `bits`, and cover all of them when `exact`.
+const fn fits(covered: u64, bits: u64, exact: bool) -> bool {
+    if exact {
+        covered == bits
+    } else {
+        covered <= bits
     }
 }
 

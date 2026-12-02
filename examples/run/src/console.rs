@@ -171,15 +171,16 @@ fn text_line_of(line: &Line) -> TextLine {
             _ => spans.push((ink, ch.to_string())),
         }
     }
-    TextLine {
-        spans: spans
+    TextLine::from_spans(
+        spans
             .into_iter()
-            .map(|(ink, text)| TextSpan {
-                text,
-                color: ink.color(),
+            .map(|(ink, text)| {
+                let mut span = TextSpan::new(text);
+                span.color = ink.color();
+                span
             })
             .collect(),
-    }
+    )
 }
 
 #[cfg(test)]

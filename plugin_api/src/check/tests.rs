@@ -1,5 +1,9 @@
 use super::*;
-use crate::{Block, Cells, Edge, EdgeKind, Line, Link, PixelFormat, Variant};
+use crate::exports::{IMAGE_SIZE, TEXT};
+use crate::{
+    Block, Cells, Edge, EdgeKind, ImageInput, ImageOutput, ImageSize, ImageSizeInput, Images, Line,
+    Link, PixelFormat, Plugin, Variant,
+};
 
 fn cells_of(lengths: &[u64]) -> Vec<Cell> {
     lengths.iter().map(|&len| Cell::new(len, "x")).collect()
@@ -63,7 +67,13 @@ fn links_come_only_from_what_was_read() {
         links(&output(108, 8), 100, 16, false),
         Err(Broken::LinkOutside { source: 108 })
     );
-    assert!(links(&output(100, 8), 100, 16, true).is_err());
+    assert_eq!(
+        links(&output(100, 8), 100, 16, true),
+        Err(Broken::Read {
+            consumed: 8,
+            bits: 16
+        })
+    );
 }
 
 fn line(bit_addr: u64) -> Line {
@@ -76,22 +86,17 @@ fn line(bit_addr: u64) -> Line {
 
 #[test]
 fn a_graph_keeps_its_lines_in_order_inside_what_it_read() {
-    let graph_of = |addrs: &[u64], edges: usize, end_bit_addr| GraphOutput {
-        blocks: vec![Block {
-            lines: addrs.iter().map(|&addr| line(addr)).collect(),
-        }],
-        edges: vec![
-            Edge {
-                from: 0,
-                to: 0,
-                kind: EdgeKind::Jump
-            };
-            edges
-        ],
-        end_bit_addr,
+    let graph_of = |addrs: &[u64], edges: usize, end_bit_addr| {
+        GraphOutput::new(
+            vec![Block::new(addrs.iter().map(|&addr| line(addr)).collect())],
+            vec![Edge::new(0, 0, EdgeKind::Jump); edges],
+            end_bit_addr,
+        )
     };
     graph(&graph_of(&[64, 72], 8, 80), 64, 32, 10).unwrap();
+    assert!(graph(&graph_of(&[], 0, 80), 64, 32, 10).is_err());
     assert!(graph(&graph_of(&[72, 64], 0, 80), 64, 32, 10).is_err());
+    assert!(graph(&graph_of(&[64, 64], 0, 80), 64, 32, 10).is_err());
     assert!(graph(&graph_of(&[64, 72], 9, 80), 64, 32, 10).is_err());
     assert!(graph(&graph_of(&[64, 72], 0, 200), 64, 32, 10).is_err());
     assert!(graph(&graph_of(&[64, 72], 0, 80), 64, 32, 1).is_err());
@@ -99,17 +104,76 @@ fn a_graph_keeps_its_lines_in_order_inside_what_it_read() {
 
 #[test]
 fn an_image_holds_exactly_its_pixels() {
-    let image_of = |width, height, bytes| Image {
-        width,
-        height,
-        format: PixelFormat::Rgb8,
-        pixels: vec![0; bytes],
-        filter: crate::Filter::Smooth,
-    };
+    let image_of =
+        |width, height, bytes| Image::new(width, height, PixelFormat::Rgb8, vec![0; bytes]);
     image(&image_of(2, 2, 12), 4).unwrap();
     assert!(image(&image_of(2, 2, 11), 4).is_err());
     assert!(image(&image_of(0, 2, 0), 4).is_err());
     assert!(image(&image_of(4, 2, 24), 4).is_err());
+}
+
+#[test]
+fn an_image_size_has_some_pixels_but_not_too_many() {
+    image_size(2, 2, 4).unwrap();
+    assert!(image_size(0, 2, 4).is_err());
+    assert_eq!(
+        image_size(4, 2, 4).unwrap_err().to_string(),
+        "returned an image that cannot be drawn: 4×2 is more than the 4 pixels shown"
+    );
+    assert!(
+        image_size(8192, 8192, 32 << 20)
+            .unwrap_err()
+            .to_string()
+            .ends_with("more than the 32 megapixels shown")
+    );
+    let huge = Image {
+        width: u32::MAX,
+        height: u32::MAX,
+        format: PixelFormat::Rgba8,
+        pixels: Vec::new(),
+        filter: crate::Filter::Smooth,
+    };
+    assert!(image(&huge, u64::MAX).is_err());
+}
+
+#[test]
+fn encoded_bits_lie_inside_their_bytes() {
+    let output = |bit_count| EncodeOutput {
+        bytes: vec![0; 2],
+        bit_count,
+    };
+    encoded(&output(16)).unwrap();
+    encoded(&output(9)).unwrap();
+    assert_eq!(
+        encoded(&output(17)),
+        Err(Broken::Encoded {
+            bit_count: 17,
+            bytes: 2
+        })
+    );
+}
+
+#[test]
+fn each_look_needs_the_exports_that_show_it() {
+    let meta = Metadata::with_variants(
+        "A",
+        "1",
+        [
+            Variant::new("LE", ShownAs::Cells(Cells::fixed(8))),
+            Variant::new("pic", ShownAs::Image),
+        ],
+    );
+    exports(&meta, |_| true).unwrap();
+    assert_eq!(
+        exports(&meta, |export| export != IMAGE_SIZE),
+        Err(Broken::Metadata(
+            "its types need the image_size export".to_owned()
+        ))
+    );
+    exports(&Metadata::new("A", "1", ShownAs::Text), |export| {
+        export == TEXT
+    })
+    .unwrap();
 }
 
 #[test]
@@ -148,4 +212,45 @@ fn metadata_refuses_what_bitprism_cannot_show() {
     for meta in refused {
         assert!(metadata(&meta).is_err(), "{meta:?}");
     }
+}
+
+struct Drawn;
+
+impl Plugin for Drawn {
+    fn metadata() -> Metadata {
+        Metadata::new("drawn", "1", ShownAs::Image)
+    }
+}
+
+impl Images for Drawn {
+    fn image_size(_: ImageSizeInput) -> Result<ImageSize, crate::Error> {
+        Err("unused".into())
+    }
+
+    fn image(_: ImageInput) -> Result<ImageOutput, crate::Error> {
+        Err("unused".into())
+    }
+}
+
+crate::export!(Drawn: Images);
+
+struct Undrawn;
+
+impl Plugin for Undrawn {
+    fn metadata() -> Metadata {
+        Metadata::new("undrawn", "1", ShownAs::Image)
+    }
+}
+
+crate::export!(Undrawn);
+
+#[test]
+fn a_plugin_exports_what_its_types_show() {
+    plugin::<Drawn>().unwrap();
+    assert_eq!(
+        plugin::<Undrawn>(),
+        Err(Broken::Metadata(
+            "its types need the image_size export".to_owned()
+        ))
+    );
 }

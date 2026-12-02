@@ -40,3 +40,17 @@ fn aligned_only_on_a_byte_boundary() {
     assert!(input(&[], 0, 16).byte_aligned());
     assert!(!input(&[], 0, 3).byte_aligned());
 }
+
+#[test]
+fn read_bits_matches_reading_each_bit() {
+    let bytes = [0xA5, 0x3C, 0xFF, 0x01, 0x80, 0x7E, 0x55, 0xC3, 0x99, 0x42];
+    let input = input(&bytes, 77, 0);
+    for start in 0..=77 {
+        for count in 0..=64_u32 {
+            let one_by_one = (0..u64::from(count)).try_fold(0_u64, |value, offset| {
+                Some(value | (u64::from(input.bit(start + offset)?) << offset))
+            });
+            assert_eq!(input.read_bits(start, count), one_by_one, "{start} {count}");
+        }
+    }
+}

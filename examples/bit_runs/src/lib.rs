@@ -5,8 +5,8 @@
 //! Build: `cargo build --target wasm32-wasip1 --release`. Test natively: `cargo test`.
 
 use plugin_api::{
-    Alignment, Bits, Cell, Cells, Color, Encode, EncodeInput, EncodeOutput, Metadata, Plugin,
-    Render, RenderInput, ShownAs, Variant,
+    Alignment, Bits, Cell, Cells, Color, Encode, EncodeInput, EncodeOutput, Error, Metadata,
+    Plugin, Render, RenderInput, ShownAs, Variant,
 };
 
 const BY_BIT: &str = "by bit";
@@ -36,7 +36,7 @@ impl Plugin for BitRuns {
 }
 
 impl Render for BitRuns {
-    fn render(input: RenderInput) -> Result<Vec<Cell>, String> {
+    fn render(input: RenderInput) -> Result<Vec<Cell>, Error> {
         let mut cells = Vec::new();
         let mut start = 0;
         while let Some(value) = input.bit(start) {
@@ -59,7 +59,7 @@ impl Render for BitRuns {
 
 impl Encode for BitRuns {
     /// Parses `<bit> × <count>`, also with `x` or `*` for `×`.
-    fn encode(input: EncodeInput) -> Result<EncodeOutput, String> {
+    fn encode(input: EncodeInput) -> Result<EncodeOutput, Error> {
         let (value, count) = input
             .text
             .split_once(['×', 'x', 'X', '*'])
@@ -67,23 +67,20 @@ impl Encode for BitRuns {
         let value = match value.trim() {
             "0" => false,
             "1" => true,
-            other => return Err(format!("bit must be 0 or 1, not {other:?}")),
+            other => return Err(format!("bit must be 0 or 1, not {other:?}").into()),
         };
         let count: u64 = count
             .trim()
             .parse()
             .map_err(|_| format!("invalid count: {:?}", count.trim()))?;
         if !(1..=MAX_RUN).contains(&count) {
-            return Err(format!("count must be 1 to {MAX_RUN}"));
+            return Err(format!("count must be 1 to {MAX_RUN}").into());
         }
         let mut bytes = vec![if value { 0xFF } else { 0 }; count.div_ceil(8) as usize];
         if value && !count.is_multiple_of(8) {
             *bytes.last_mut().unwrap() = (1 << (count % 8)) - 1;
         }
-        Ok(EncodeOutput {
-            bytes,
-            bit_count: count,
-        })
+        Ok(EncodeOutput::new(bytes, count))
     }
 }
 
@@ -94,13 +91,7 @@ mod tests {
     use super::*;
 
     fn render(bytes: &[u8], bit_count: u64, variant: &str) -> Vec<Cell> {
-        let input = RenderInput {
-            bits: bytes.to_vec(),
-            bit_count,
-            base_bit_addr: 0,
-            variant: Some(variant.to_owned()),
-        };
-        let cells = BitRuns::render(input).unwrap();
+        let cells = BitRuns::render(RenderInput::new(bytes, bit_count).variant(variant)).unwrap();
         check::cells(&cells, bit_count, 0).unwrap();
         cells
     }
@@ -112,16 +103,13 @@ mod tests {
             .collect()
     }
 
-    fn encode(text: &str) -> Result<EncodeOutput, String> {
-        BitRuns::encode(EncodeInput {
-            text: text.to_owned(),
-            variant: Some(BY_BIT.to_owned()),
-        })
+    fn encode(text: &str) -> Result<EncodeOutput, Error> {
+        BitRuns::encode(EncodeInput::new(text).variant(BY_BIT))
     }
 
     #[test]
-    fn metadata_is_valid() {
-        check::metadata(&BitRuns::metadata()).unwrap();
+    fn exports_what_its_metadata_shows() {
+        check::plugin::<BitRuns>().unwrap();
     }
 
     #[test]

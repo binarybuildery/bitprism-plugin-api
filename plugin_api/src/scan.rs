@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 /// them. Unless `last`, it may stop before a cell that could run past the chunk; the next chunk
 /// then starts there. With `last`, the cells cover all `bit_count` bits.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct ScanInput {
     #[serde(with = "serde_bytes")]
     pub bits: Vec<u8>,
@@ -24,6 +25,7 @@ pub struct ScanInput {
 /// What `links` found in a [`ScanInput`]: the places its cells point to, and how many of its
 /// bits it read. Unless `last`, it may stop before a cell that could run past the chunk.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct LinksOutput {
     pub links: Vec<Link>,
     pub consumed_bits: u64,
@@ -32,7 +34,27 @@ pub struct LinksOutput {
 /// A cell that points elsewhere in the file, such as a jump to its target. Both are absolute bit
 /// addresses: `source` where the cell starts, `target` where it points.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct Link {
     pub source: u64,
     pub target: u64,
+}
+
+bits_input!(ScanInput { last: bool = false });
+
+impl LinksOutput {
+    #[must_use]
+    pub const fn new(links: Vec<Link>, consumed_bits: u64) -> Self {
+        Self {
+            links,
+            consumed_bits,
+        }
+    }
+}
+
+impl Link {
+    #[must_use]
+    pub const fn new(source: u64, target: u64) -> Self {
+        Self { source, target }
+    }
 }

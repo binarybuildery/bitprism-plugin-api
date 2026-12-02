@@ -16,7 +16,7 @@ mod stop;
 #[cfg(test)]
 mod testing;
 
-use plugin_api::{Bits, Metadata, Plugin, ShownAs, Text, TextInput, TextOutput, Variant};
+use plugin_api::{Bits, Error, Metadata, Plugin, ShownAs, Text, TextInput, TextOutput, Variant};
 
 const X86_64: &str = "x86-64";
 
@@ -49,7 +49,7 @@ fn unrunnable(input: &TextInput) -> Option<String> {
 
 impl Text for Run {
     /// Runs the leaf and writes its console.
-    fn text(input: TextInput) -> Result<TextOutput, String> {
+    fn text(input: TextInput) -> Result<TextOutput, Error> {
         if let Some(reason) = unrunnable(&input) {
             return Ok(TextOutput::Invalid { reason });
         }

@@ -8,8 +8,9 @@
 /// ```
 ///
 /// Name exactly the traits the plugin implements: BitPrism tells what a plugin can do from the
-/// exports it finds. Needs the crate's `plugin` feature; outside wasm it writes nothing, so tests
-/// call the traits directly.
+/// exports it finds; naming one it doesn't implement fails to compile. Needs the crate's `plugin`
+/// feature; outside wasm it writes no exports, so tests call the traits directly, and
+/// [`crate::check::plugin`] checks the traits named cover what the metadata shows.
 #[macro_export]
 macro_rules! export {
     ($plugin:ty $(: $($exports:ident),+)? $(,)?) => {
@@ -17,10 +18,22 @@ macro_rules! export {
         const _: () = {
             #[unsafe(no_mangle)]
             pub extern "C" fn metadata() -> i32 {
-                $crate::export::json(<$plugin as $crate::Plugin>::metadata)
+                $crate::macro_support::json(<$plugin as $crate::Plugin>::metadata())
             }
             $($($crate::__export_trait!($exports, $plugin);)+)?
         };
+        impl $crate::macro_support::Exported for $plugin {
+            const EXPORTS: &'static [&'static [&'static str]] =
+                &[$($($crate::__exports_of!($exports)),+)?];
+        }
+        const _: () = {
+            const fn implements<T: $crate::Plugin>() {}
+            implements::<$plugin>();
+        };
+        $($(const _: () = {
+            const fn implements<T: $crate::$exports>() {}
+            implements::<$plugin>();
+        };)+)?
     };
 }
 
@@ -52,9 +65,41 @@ macro_rules! __export_trait {
     (@one $name:ident, $plugin:ty, $trait:ident) => {
         #[unsafe(no_mangle)]
         pub extern "C" fn $name() -> i32 {
-            $crate::export::msgpack(<$plugin as $crate::$trait>::$name)
+            $crate::macro_support::msgpack(<$plugin as $crate::$trait>::$name)
         }
     };
+}
+
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __exports_of {
+    (Render) => {
+        &[$crate::exports::RENDER]
+    };
+    (Encode) => {
+        &[$crate::exports::ENCODE]
+    };
+    (Measure) => {
+        &[$crate::exports::MEASURE]
+    };
+    (Links) => {
+        &[$crate::exports::LINKS]
+    };
+    (Graph) => {
+        &[$crate::exports::GRAPH]
+    };
+    (Images) => {
+        &[$crate::exports::IMAGE_SIZE, $crate::exports::IMAGE]
+    };
+    (Text) => {
+        &[$crate::exports::TEXT]
+    };
+}
+
+/// What [`crate::export!`] exports for a plugin, for [`crate::check::plugin`].
+pub trait Exported: crate::Plugin {
+    /// The exports of each trait named in `export!`.
+    const EXPORTS: &'static [&'static [&'static str]];
 }
 
 #[cfg(all(feature = "plugin", target_arch = "wasm32"))]

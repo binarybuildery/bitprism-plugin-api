@@ -3,8 +3,8 @@
 //! Build: `cargo build --target wasm32-wasip1 --release`. Test natively: `cargo test`.
 
 use plugin_api::{
-    Alignment, Bits, Cell, Cells, Color, Encode, EncodeInput, EncodeOutput, Metadata, Plugin,
-    Render, RenderInput, ShownAs,
+    Alignment, Bits, Cell, Cells, Color, Encode, EncodeInput, EncodeOutput, Error, Metadata,
+    Plugin, Render, RenderInput, ShownAs,
 };
 
 const CELL_BITS: u64 = 32;
@@ -27,7 +27,7 @@ impl Plugin for IpAddress {
 
 impl Render for IpAddress {
     /// One cell per 32 bits; a shorter tail is a cell of its own.
-    fn render(input: RenderInput) -> Result<Vec<Cell>, String> {
+    fn render(input: RenderInput) -> Result<Vec<Cell>, Error> {
         let bytes = input.whole_bytes();
         let cells = (0..input.len().div_ceil(CELL_BITS))
             .map(|index| {
@@ -45,11 +45,8 @@ impl Render for IpAddress {
 }
 
 impl Encode for IpAddress {
-    fn encode(input: EncodeInput) -> Result<EncodeOutput, String> {
-        Ok(EncodeOutput {
-            bytes: parse_ipv4(&input.text)?.to_vec(),
-            bit_count: CELL_BITS,
-        })
+    fn encode(input: EncodeInput) -> Result<EncodeOutput, Error> {
+        Ok(EncodeOutput::new(parse_ipv4(&input.text)?, CELL_BITS))
     }
 }
 
@@ -75,27 +72,18 @@ mod tests {
     use super::*;
 
     fn render(bytes: &[u8], bit_count: u64) -> Vec<Cell> {
-        let input = RenderInput {
-            bits: bytes.to_vec(),
-            bit_count,
-            base_bit_addr: 0,
-            variant: None,
-        };
-        let cells = IpAddress::render(input).unwrap();
+        let cells = IpAddress::render(RenderInput::new(bytes, bit_count)).unwrap();
         check::cells(&cells, bit_count, CELL_BITS).unwrap();
         cells
     }
 
-    fn encode(text: &str) -> Result<EncodeOutput, String> {
-        IpAddress::encode(EncodeInput {
-            text: text.to_owned(),
-            variant: None,
-        })
+    fn encode(text: &str) -> Result<EncodeOutput, Error> {
+        IpAddress::encode(EncodeInput::new(text))
     }
 
     #[test]
-    fn metadata_is_valid() {
-        check::metadata(&IpAddress::metadata()).unwrap();
+    fn exports_what_its_metadata_shows() {
+        check::plugin::<IpAddress>().unwrap();
     }
 
     #[test]
