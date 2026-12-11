@@ -31,6 +31,12 @@ The [plugin API repository](https://github.com/binarybuildery/bitprism-plugin-ap
 The plugins that come with BitPrism use the same API: `asm` (a disassembler) for scans and graphs,
 and `images` (BMP, PNG, JPEG and more) for images.
 
+**With an AI agent**: the repository's
+[`.claude/skills/bitprism-plugin`](https://github.com/binarybuildery/bitprism-plugin-api/tree/main/.claude/skills/bitprism-plugin)
+skill makes a plugin that already builds and passes its tests, lists the rules BitPrism holds plugins
+to, and runs the same checks as CI. Agents working in a clone of the repository find it on their own.
+To use it in your own project, copy the folder into the project's `.claude/skills/`.
+
 ## Quick start
 
 1. Get the WebAssembly target and make a library:

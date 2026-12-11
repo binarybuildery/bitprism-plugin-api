@@ -34,8 +34,8 @@ below the loudest point, to pale yellow.
   needs more than the WAV header.
 - **Variants in a group**: the raw variants sit in a `raw` submenu (`Variant::group`).
 - **Bounded work**: at most 16 384 transforms whatever the length, and samples are read where they
-  lie rather than copied out. 256 MiB takes about half a second natively, which leaves room inside
-  the 5 s an `image` call may take.
+  lie rather than copied out. 256 MiB takes under a second in wasm (timed under Node), inside the
+  5 s an `image` call may take.
 - **32-bit sums**: `usize` has 32 bits in wasm, so sample positions are multiplied in `u64`.
 - **Saying why**: a compressed WAV, an unknown sample size or too few samples are each
   `Invalid { reason }`.

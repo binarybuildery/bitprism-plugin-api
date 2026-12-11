@@ -42,6 +42,7 @@ the last square, past the data, is left clear.
   `image` reads a pixel.
 - **Transparent pixels**: `Rgba8` with alpha 0 where the map has no data.
 - **Bounded work**: both variants read each byte a fixed number of times. 256 MiB takes about
-  half a second natively, which leaves room inside the 5 s an `image` call may take.
+  1.5 s by class and 0.8 s by entropy in wasm (timed under Node), inside the 5 s an `image` call
+  may take.
 
 See [Images](../../README.md#images) in the guide.
