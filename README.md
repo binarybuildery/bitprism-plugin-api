@@ -16,7 +16,7 @@ PDK works; this guide uses Rust.
 ## Examples
 
 The [plugin API repository](https://github.com/binarybuildery/bitprism-plugin-api) has the
-`plugin_api` crate and four example plugins. Each is complete and has tests:
+`plugin_api` crate and example plugins. Each is complete and has tests:
 
 | Example | What it shows | Teaches |
 |---------|---------------|---------|
@@ -24,6 +24,9 @@ The [plugin API repository](https://github.com/binarybuildery/bitprism-plugin-ap
 | [`bit_runs`](https://github.com/binarybuildery/bitprism-plugin-api/tree/main/examples/bit_runs) | runs of equal bits | cells of any size, colors |
 | [`netpbm`](https://github.com/binarybuildery/bitprism-plugin-api/tree/main/examples/netpbm) | PBM, PGM and PPM pictures | images (try it on `samples/gradient.ppm`) |
 | [`run`](https://github.com/binarybuildery/bitprism-plugin-api/tree/main/examples/run) | the output of a small Linux x86-64 program it runs | lines of text |
+| [`can_frames`](https://github.com/binarybuildery/bitprism-plugin-api/tree/main/examples/can_frames) | CAN bus frames from the bus's bits | cells of any size, `measure`, typing frames (try it on `samples/bus.bin`) |
+| [`byte_map`](https://github.com/binarybuildery/bitprism-plugin-api/tree/main/examples/byte_map) | any data as a map of its bytes along a Hilbert curve | images of data that is no picture |
+| [`spectrogram`](https://github.com/binarybuildery/bitprism-plugin-api/tree/main/examples/spectrogram) | the spectrogram of WAV files and raw samples | images of a fixed size, variant groups (try it on `samples/chirp.wav`) |
 
 The plugins that come with BitPrism use the same API: `asm` (a disassembler) for scans and graphs,
 and `images` (BMP, PNG, JPEG and more) for images.
