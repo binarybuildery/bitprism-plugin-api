@@ -27,6 +27,9 @@ The [plugin API repository](https://github.com/binarybuildery/bitprism-plugin-ap
 | [`can_frames`](https://github.com/binarybuildery/bitprism-plugin-api/tree/main/examples/can_frames) | CAN bus frames from the bus's bits | cells of any size, `measure`, typing frames (try it on `samples/bus.bin`) |
 | [`byte_map`](https://github.com/binarybuildery/bitprism-plugin-api/tree/main/examples/byte_map) | any data as a map of its bytes along a Hilbert curve | images of data that is no picture |
 | [`spectrogram`](https://github.com/binarybuildery/bitprism-plugin-api/tree/main/examples/spectrogram) | the spectrogram of WAV files and raw samples | images of a fixed size, variant groups (try it on `samples/chirp.wav`) |
+| [`entropy_strip`](https://github.com/binarybuildery/bitprism-plugin-api/tree/main/examples/entropy_strip) | the entropy of each block of any data, in bands from flat to random | cells of a fixed size per variant, colors as roles |
+| [`digraph`](https://github.com/binarybuildery/bitprism-plugin-api/tree/main/examples/digraph) | any data as a square of its neighbouring byte pairs | images of a fixed size, log-scaled counts |
+| [`bit_planes`](https://github.com/binarybuildery/bitprism-plugin-api/tree/main/examples/bit_planes) | the eight bit planes of any data, as wide as its records | images whose size depends on the variant (try it on `samples/records.bin`) |
 
 The plugins that come with BitPrism use the same API: `asm` (a disassembler) for scans and graphs,
 and `images` (BMP, PNG, JPEG and more) for images.

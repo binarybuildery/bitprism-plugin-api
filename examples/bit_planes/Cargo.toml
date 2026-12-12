@@ -1,0 +1,12 @@
+[package]
+name = "bit_planes"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "MIT OR Apache-2.0"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+plugin_api = { git = "https://github.com/binarybuildery/bitprism-plugin-api", tag = "v1.2.0", features = ["plugin"] }

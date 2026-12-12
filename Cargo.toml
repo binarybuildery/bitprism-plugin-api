@@ -9,6 +9,9 @@ members = [
     "examples/can_frames",
     "examples/byte_map",
     "examples/spectrogram",
+    "examples/entropy_strip",
+    "examples/digraph",
+    "examples/bit_planes",
 ]
 
 [patch."https://github.com/binarybuildery/bitprism-plugin-api"]
