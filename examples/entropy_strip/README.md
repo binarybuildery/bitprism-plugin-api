@@ -5,6 +5,8 @@ Shows any data as blocks, one cell each, with the block's
 how random that is, colored by band. Padding, text, code and compressed or encrypted data each
 fall in a band of their own, so a glance down the strip shows where a file keeps what.
 
+![The entropy of samples/blocks.bin in 256-byte blocks in BitPrism](preview.png)
+
 ## Try it
 
 ```sh

@@ -13,6 +13,8 @@ When the width matches the data's record size, each field of the records becomes
 is a white stripe in one plane, a counter's low bit a fine zebra, its high bits wide bands. Text has
 bit 7 clear and bit 5 mostly set; noise looks like television snow in every plane.
 
+![The bit planes of samples/records.bin at width 64 in BitPrism](preview.png)
+
 ## Try it
 
 ```sh

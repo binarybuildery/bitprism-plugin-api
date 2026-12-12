@@ -10,6 +10,8 @@ letters brightest. Machine code makes a busy grid with bright lines at its commo
 `00`. Tables of numbers make lines and blocks. Compressed or encrypted data fills the whole square
 evenly.
 
+![The digraph of digraph's own .wasm in BitPrism](preview.png)
+
 ## Try it
 
 ```sh

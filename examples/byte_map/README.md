@@ -5,6 +5,8 @@ Draws any data as a map: each byte a pixel, laid along a
 stay close together in the picture. Code, text, tables, padding and compressed data each make a
 shape of their own, so a glance at the map shows how a file is laid out.
 
+![The byte map of byte_map's own .wasm in BitPrism](preview.png)
+
 ## Try it
 
 ```sh

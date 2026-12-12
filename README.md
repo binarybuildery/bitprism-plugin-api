@@ -18,18 +18,18 @@ PDK works; this guide uses Rust.
 The [plugin API repository](https://github.com/binarybuildery/bitprism-plugin-api) has the
 `plugin_api` crate and example plugins. Each is complete and has tests:
 
-| Example | What it shows | Teaches |
+| Example | What it shows | Preview |
 |---------|---------------|---------|
-| [`ip_address`](https://github.com/binarybuildery/bitprism-plugin-api/tree/main/examples/ip_address) | IPv4 addresses | cells of a fixed size, typing values |
-| [`bit_runs`](https://github.com/binarybuildery/bitprism-plugin-api/tree/main/examples/bit_runs) | runs of equal bits | cells of any size, colors |
-| [`netpbm`](https://github.com/binarybuildery/bitprism-plugin-api/tree/main/examples/netpbm) | PBM, PGM and PPM pictures | images (try it on `samples/gradient.ppm`) |
-| [`run`](https://github.com/binarybuildery/bitprism-plugin-api/tree/main/examples/run) | the output of a small Linux x86-64 program it runs | lines of text |
-| [`can_frames`](https://github.com/binarybuildery/bitprism-plugin-api/tree/main/examples/can_frames) | CAN bus frames from the bus's bits | cells of any size, `measure`, typing frames (try it on `samples/bus.bin`) |
-| [`byte_map`](https://github.com/binarybuildery/bitprism-plugin-api/tree/main/examples/byte_map) | any data as a map of its bytes along a Hilbert curve | images of data that is no picture |
-| [`spectrogram`](https://github.com/binarybuildery/bitprism-plugin-api/tree/main/examples/spectrogram) | the spectrogram of WAV files and raw samples | images of a fixed size, variant groups (try it on `samples/chirp.wav`) |
-| [`entropy_strip`](https://github.com/binarybuildery/bitprism-plugin-api/tree/main/examples/entropy_strip) | the entropy of each block of any data, in bands from flat to random | cells of a fixed size per variant, colors as roles |
-| [`digraph`](https://github.com/binarybuildery/bitprism-plugin-api/tree/main/examples/digraph) | any data as a square of its neighbouring byte pairs | images of a fixed size, log-scaled counts |
-| [`bit_planes`](https://github.com/binarybuildery/bitprism-plugin-api/tree/main/examples/bit_planes) | the eight bit planes of any data, as wide as its records | images whose size depends on the variant (try it on `samples/records.bin`) |
+| [`ip_address`](https://github.com/binarybuildery/bitprism-plugin-api/tree/main/examples/ip_address) | IPv4 addresses | <img src="https://raw.githubusercontent.com/binarybuildery/bitprism-plugin-api/main/examples/ip_address/screenshot.png" alt="ip_address in BitPrism" width="320"> |
+| [`bit_runs`](https://github.com/binarybuildery/bitprism-plugin-api/tree/main/examples/bit_runs) | runs of equal bits | <img src="https://raw.githubusercontent.com/binarybuildery/bitprism-plugin-api/main/examples/bit_runs/screenshot.png" alt="bit_runs in BitPrism" width="320"> |
+| [`netpbm`](https://github.com/binarybuildery/bitprism-plugin-api/tree/main/examples/netpbm) | PBM, PGM and PPM pictures (try it on `samples/gradient.ppm`) | <img src="https://raw.githubusercontent.com/binarybuildery/bitprism-plugin-api/main/examples/netpbm/screenshot.png" alt="netpbm in BitPrism" width="320"> |
+| [`run`](https://github.com/binarybuildery/bitprism-plugin-api/tree/main/examples/run) | the output of a small Linux x86-64 program it runs | <img src="https://raw.githubusercontent.com/binarybuildery/bitprism-plugin-api/main/examples/run/screenshot.png" alt="run in BitPrism" width="320"> |
+| [`can_frames`](https://github.com/binarybuildery/bitprism-plugin-api/tree/main/examples/can_frames) | CAN bus frames from the bus's bits (try it on `samples/bus.bin`) | <img src="https://raw.githubusercontent.com/binarybuildery/bitprism-plugin-api/main/examples/can_frames/preview.png" alt="can_frames in BitPrism" width="320"> |
+| [`byte_map`](https://github.com/binarybuildery/bitprism-plugin-api/tree/main/examples/byte_map) | any data as a map of its bytes along a Hilbert curve | <img src="https://raw.githubusercontent.com/binarybuildery/bitprism-plugin-api/main/examples/byte_map/preview.png" alt="byte_map in BitPrism" width="320"> |
+| [`spectrogram`](https://github.com/binarybuildery/bitprism-plugin-api/tree/main/examples/spectrogram) | the spectrogram of WAV files and raw samples (try it on `samples/chirp.wav`) | <img src="https://raw.githubusercontent.com/binarybuildery/bitprism-plugin-api/main/examples/spectrogram/preview.png" alt="spectrogram in BitPrism" width="320"> |
+| [`entropy_strip`](https://github.com/binarybuildery/bitprism-plugin-api/tree/main/examples/entropy_strip) | the entropy of each block of any data, in bands from flat to random (try it on `samples/blocks.bin`) | <img src="https://raw.githubusercontent.com/binarybuildery/bitprism-plugin-api/main/examples/entropy_strip/preview.png" alt="entropy_strip in BitPrism" width="320"> |
+| [`digraph`](https://github.com/binarybuildery/bitprism-plugin-api/tree/main/examples/digraph) | any data as a square of its neighbouring byte pairs | <img src="https://raw.githubusercontent.com/binarybuildery/bitprism-plugin-api/main/examples/digraph/preview.png" alt="digraph in BitPrism" width="320"> |
+| [`bit_planes`](https://github.com/binarybuildery/bitprism-plugin-api/tree/main/examples/bit_planes) | the eight bit planes of any data, as wide as its records (try it on `samples/records.bin`) | <img src="https://raw.githubusercontent.com/binarybuildery/bitprism-plugin-api/main/examples/bit_planes/preview.png" alt="bit_planes in BitPrism" width="320"> |
 
 The plugins that come with BitPrism use the same API: `asm` (a disassembler) for scans and graphs,
 and `images` (BMP, PNG, JPEG and more) for images.

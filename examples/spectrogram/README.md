@@ -4,6 +4,8 @@ Draws a spectrogram of audio: time from left to right, frequency from the bottom
 color. Reads WAV files, and raw samples with no header, so it also finds sound, or any signal,
 inside other data.
 
+![The spectrogram of samples/chirp.wav in BitPrism](preview.png)
+
 ## Try it
 
 ```sh

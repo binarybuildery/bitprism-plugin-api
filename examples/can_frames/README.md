@@ -5,6 +5,8 @@ writes it: `123#DEADBEEF`. It removes stuff bits, checks the CRC and the fixed b
 frames that break a rule. Frames with the same ID get the same color, so periodic messages stand
 out.
 
+![CAN frames from samples/bus.bin in BitPrism](preview.png)
+
 ## Try it
 
 ```sh
