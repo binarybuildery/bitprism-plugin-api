@@ -248,6 +248,29 @@ fn a_wav_that_is_not_read_says_why() {
 }
 
 #[test]
+fn asks_for_a_long_wav_header_up_to_a_mib() {
+    // A WAV whose first chunk is 2 MiB of something else: its header never fits.
+    let mut file = b"RIFF    WAVEJUNK".to_vec();
+    file.extend((2_u32 << 20).to_le_bytes());
+    file.resize(1 << 20, 0);
+
+    assert_eq!(
+        size(&[], WAV, false),
+        ImageSize::NeedMore { bit_count: 44 * 8 }
+    );
+    assert_eq!(
+        size(&file[..600 << 10], WAV, false),
+        ImageSize::NeedMore { bit_count: 8 << 20 }
+    );
+    assert_eq!(
+        size(&file, WAV, false),
+        ImageSize::Invalid {
+            reason: "the WAV header runs on past its first MiB".to_owned()
+        }
+    );
+}
+
+#[test]
 fn a_cut_off_wav_header_asks_for_more_unless_it_is_all() {
     let file = wav_file(1, 16, 1, &[]);
     let head = &file[..30];

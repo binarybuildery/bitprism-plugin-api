@@ -18,6 +18,11 @@ use wav::NotRead;
 
 const WAV: &str = "WAV";
 
+/// The most `image_size` can ask for, in bits: 1 MiB.
+const SIZE_BITS: u64 = 8 << 20;
+/// The least it asks for, in bits: a WAV header with nothing before its `data` chunk.
+const HEADER_BITS: u64 = 44 * 8;
+
 /// The raw variants, each one channel of samples with no header.
 const RAW: [(&str, Format); 4] = [
     ("s16 LE", Format::S16Le),
@@ -47,10 +52,14 @@ impl Images for Spectrogram {
     /// Always [`COLUMNS`] × [`ROWS`], once the bytes look like enough audio.
     fn image_size(input: ImageSizeInput) -> Result<ImageSize, Error> {
         let reason = match audio(input.whole_bytes(), input.variant.as_deref()) {
-            Err(NotRead::Short) if !input.last => {
+            // Twice as much each time, from a header's worth up to what BitPrism hands out.
+            Err(NotRead::Short) if !input.last && input.len() < SIZE_BITS => {
                 return Ok(ImageSize::NeedMore {
-                    bit_count: input.len().saturating_mul(2),
+                    bit_count: input.len().saturating_mul(2).clamp(HEADER_BITS, SIZE_BITS),
                 });
+            }
+            Err(NotRead::Short) if !input.last => {
+                "the WAV header runs on past its first MiB".to_owned()
             }
             Err(not_read) => not_read.reason(),
             // More may follow, unless this is all of it.
