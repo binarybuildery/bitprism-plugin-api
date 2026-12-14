@@ -2,10 +2,10 @@
 
 Plugins add data types to BitPrism. A plugin reads bits and shows them as:
 
-- **cells**: short text per value, like the built-in number types
-- **an image**: a picture drawn across the data column
-- **lines of text**: a report about the data, like a terminal
-- **a graph**: boxes joined by arrows, like a disassembler's control flow
+- cells: short text per value, like the built-in number types
+- an image: a picture drawn across the data column
+- lines of text: a report about the data, like a terminal
+- a graph: boxes joined by arrows, like a disassembler's control flow
 
 A plugin can also turn text the user types back into bits.
 
@@ -30,11 +30,12 @@ Each example is a complete plugin with tests.
 | [`bit_planes`](https://github.com/binarybuildery/bitprism-plugin-api/tree/main/examples/bit_planes) | The eight bit planes of any data | <img src="https://raw.githubusercontent.com/binarybuildery/bitprism-plugin-api/main/examples/bit_planes/preview.png" alt="bit_planes in BitPrism" width="320"> |
 | [`run`](https://github.com/binarybuildery/bitprism-plugin-api/tree/main/examples/run) | The output of a small Linux x86-64 program | <img src="https://raw.githubusercontent.com/binarybuildery/bitprism-plugin-api/main/examples/run/screenshot.png" alt="run in BitPrism" width="320"> |
 
-**With an AI agent**: the
+For AI agents, the bitprism-plugin-api repository has the
 [`bitprism-plugin`](https://github.com/binarybuildery/bitprism-plugin-api/tree/main/.claude/skills/bitprism-plugin)
-skill scaffolds a plugin that builds and passes its tests, lists the rules BitPrism holds plugins
-to, and runs the same checks as CI. Agents working in this repository find it automatically; to use
-it elsewhere, copy the folder into your project's `.claude/skills/`.
+skill. It sets up a plugin that builds and passes its tests, lists the rules BitPrism holds plugins
+to, and runs the same checks as that repository's CI. An agent working in a clone of that
+repository finds it on its own. To use it elsewhere, copy the folder into your project's
+`.claude/skills/`.
 
 ## Quick start
 
@@ -77,8 +78,8 @@ it elsewhere, copy the folder into your project's `.claude/skills/`.
 5. In BitPrism, choose **Plugins › Load Plugin…** and pick
    `target/wasm32-wasip1/release/my_plugin.wasm`.
 
-BitPrism reloads a plugin at every start, and whenever its file changes and the window regains
-focus: rebuild, switch back, and the new version is live.
+BitPrism loads the plugin again at every start, and when its file has changed and the BitPrism
+window gets focus back. So rebuild, switch back to BitPrism, and the new version runs.
 
 ## A first plugin
 
@@ -164,7 +165,7 @@ impl Encode for U24 {
 List exactly the traits you implement in `export!`: BitPrism decides what a plugin can do from the
 exports it finds.
 
-**Other languages**: `metadata` takes nothing and returns JSON. Every other export takes and returns
+In other languages, `metadata` takes nothing and returns JSON. Every other export takes and returns
 [msgpack](https://msgpack.org) maps keyed by field name, never by position, so newer versions of
 BitPrism can add fields without breaking plugins. Errors are Extism call errors.
 
@@ -175,7 +176,7 @@ Only `Plugin` is required. Every method except `metadata` returns `Result<_, plu
 
 | Trait     | Export       | Input            | Output         | Used for |
 |-----------|--------------|------------------|----------------|----------|
-| `Plugin`  | `metadata`   | —                | `Metadata`     | every plugin |
+| `Plugin`  | `metadata`   | none             | `Metadata`     | every plugin |
 | `Render`  | `render`     | `RenderInput`    | `Vec<Cell>`    | [cells](#cells) |
 | `Encode`  | `encode`     | `EncodeInput`    | `EncodeOutput` | [typing values](#typing-values) (optional) |
 | `Measure` | `measure`    | `ScanInput`      | `Vec<u64>`     | [scans](#scans) (optional) |
@@ -197,7 +198,7 @@ Build metadata with `Metadata::new(name, version, shown_as)` for a plugin with o
 |-----------------|------------------------|---------|
 | `api_version`   | `new`, `with_variants` | The protocol version, `API_VERSION`; see [Versions](#versions). |
 | `name`          | `new`, `with_variants` | Shown in the menus; unique among loaded plugins. Keep it stable: data is stored by it. |
-| `version`       | `new`, `with_variants` | Shown when a newer copy of the plugin replaces this one. |
+| `version`       | `new`, `with_variants` | Shown when another file with the same plugin name would replace this one. |
 | `shown_as`      | `new`                  | How the type is shown; see [Shown as](#shown-as). |
 | `variants`      | `with_variants`        | Several types from one plugin; see [Variants](#variants). |
 | `key`           | `.key('x')`            | Default key after the conversion prefix (`c x` in Vim, `ctrl+t x` in Standard): one printable ASCII character. Plugins without variants only. |
@@ -205,11 +206,11 @@ Build metadata with `Metadata::new(name, version, shown_as)` for a plugin with o
 | `input_pattern` | `.input_pattern(…)`    | A regex typed values must match; see [Typing values](#typing-values). |
 
 Every type is also a keymap action under **Settings › Keymap › Conversions**; `key` only sets its
-default binding. If the key is already taken, BitPrism reports it on load and the existing binding
-wins.
+default binding. If another action already has that key, BitPrism warns when the plugin loads, and
+a built-in action keeps the key. Rebind one of them in **Settings › Keymap**.
 
-Unknown JSON fields and invalid metadata, such as a plugin with variants that also sets
-`shown_as`, are rejected when the plugin loads. `check::metadata` catches them in tests.
+BitPrism refuses to load a plugin whose metadata has unknown JSON fields or breaks a rule, such as
+a plugin with variants that also sets `shown_as`. `check::metadata` finds broken metadata in tests.
 
 ## Shown as
 
@@ -250,12 +251,12 @@ A plugin with variants sets neither `shown_as` nor `key` itself.
 
 ## How bits arrive
 
-Every input carries its data in `bits`, packed lowest bit first: bit `i` is bit `i % 8` of byte
-`i / 8`. `bit_count` is the number of real bits; unused bits of the last byte are zero.
-`base_bit_addr` is the position of the first bit in the file. Data that does not start on a byte
-boundary is shifted so that its first bit is bit 0.
+Every input but `EncodeInput` carries its data in `bits`, packed lowest bit first: bit `i` is bit
+`i % 8` of byte `i / 8`. `bit_count` is the number of real bits; unused bits of the last byte are
+zero. `base_bit_addr` is the position of the first bit in the file. Data that does not start on a
+byte boundary is shifted so that its first bit is bit 0.
 
-Inputs implement the `Bits` trait, so you rarely read `bits` directly:
+These inputs implement the `Bits` trait, so you rarely read `bits` directly:
 
 | Method                    | Returns |
 |---------------------------|---------|
@@ -270,39 +271,39 @@ Inputs implement the `Bits` trait, so you rarely read `bits` directly:
 
 ## Cells
 
-**Fixed size** (`Cells::fixed`): `render` receives whole cells; only the last cell of the data may
-be shorter. Return exactly one `Cell` per cell, each with its `bit_len`. Show what you can of a
-short cell, such as a dimmed `?`.
+With fixed-size cells (`Cells::fixed`), `render` receives whole cells; only the last cell of the
+data may be shorter. Return exactly one `Cell` per cell, each with its `bit_len`. Show what you can
+of a short cell, such as a dimmed `?`.
 
-**Any size** (`Cells::any_size`): `render` receives a stretch of bits and returns cells whose
-`bit_len`s add up to exactly that length. BitPrism may start rendering at any cell boundary, so a
-cell must read the same on its own as after the cells before it.
+With cells of any size (`Cells::any_size`), `render` receives a stretch of bits and returns cells
+whose `bit_len`s add up to exactly that length. BitPrism may start rendering at any cell boundary,
+so a cell must read the same on its own as after the cells before it.
 
 Cells that break these rules show a warning sign, and the reason is logged; `check::cells` tests
 them.
 
-- **Colors**: `Cell::colored` picks a theme color, readable in light and dark mode: `Muted`, `Info`,
-  `Success`, `Caution`, `Critical`, `Keyword` (like an instruction name), or `Series(n)`, one of 16
-  distinct colors for telling values apart.
-- **Second column**: `Cell::with_detail` adds text after the main text, such as an instruction's
-  operands.
+`Cell::colored` picks a theme color, readable in light and dark mode: `Muted`, `Info`, `Success`,
+`Caution`, `Critical`, `Keyword` (like an instruction name), or `Series(n)`, one of 16 distinct
+colors for telling values apart. `Cell::with_detail` adds a second column after the main text,
+such as an instruction's operands.
 
 ## Scans
 
-Two optional exports read long data in the background, with 5 seconds per call. Each receives a
-`ScanInput`: a chunk of bits, and `last`, set when the chunk reaches the end of the data. Any other
-chunk may end inside a cell. Data longer than one chunk (256 KiB for `measure`, 64 KiB for `links`)
-is scanned as a cancellable job with progress in the status bar. Data under 16 KiB is measured
-while drawing, in one call with the [drawing limits](#limits).
+Two optional exports read long data in the background, with up to 5 seconds per call. Each receives
+a `ScanInput`: a chunk of bits, and `last`, set when the chunk reaches the end of the data. Any
+other chunk may end inside a cell. Data longer than one chunk (256 KiB for `measure`, 64 KiB for
+`links`) is scanned as a cancellable job with progress in the status bar. Data under 16 KiB is
+measured while drawing, in one call with the [drawing limits](#limits).
 
-**`measure`** lays out large data of cells of any size without rendering all of it. Return each
+`measure` lays out large data of cells of any size without rendering all of it. Return each
 cell's `bit_len`, in order, exactly as `render` cuts them (`check::same_cuts`). Unless `last` is
 set, stop before a cell that might run past the chunk, but return at least one; the next chunk
 starts where you stopped. Without `measure`, BitPrism renders to find the cells.
 
-**`links`** finds where cells point, such as a jump to its target, for the Pointer column and Follow
-Pointer. Return each `Link::new(source, target)` as bit positions in the file, with `source` inside
-the chunk, and `consumed_bits`: how far you read, more than 0. The next chunk starts there. Targets
+`links` finds where cells point, such as a jump to its target, for the References column and
+Follow Pointer. Return each `Link::new(source, target)` as bit positions in the file, and
+`consumed_bits`: how far you read, more than 0, and all of the chunk when `last` is set. Each
+`source` must lie inside the bits you read. The next chunk starts where you stopped. Targets
 outside the file are dropped.
 
 ## Images
@@ -311,18 +312,19 @@ A type shown as `ShownAs::Image` is a picture across the data column, scaled to 
 only requests images it is showing. See the
 [`netpbm`](https://github.com/binarybuildery/bitprism-plugin-api/tree/main/examples/netpbm) example.
 
-**`image_size`** reserves room before the picture exists. It runs while drawing, with the
+`image_size` reserves room before the picture exists. It runs while drawing, with the
 [drawing limits](#limits), and receives the first 64 KiB of the data, with `last` set when that is
-all of it. Return:
+all of it. The Data Types pane also calls it on at most the first 1 KiB of the selection, with
+`last` unset. Return:
 
 - `ImageSize::Known { width, height }`
 - `NeedMore { bit_count }`: the size is further in; BitPrism asks again with that many bits, up to
   1 MiB in total
 - `Invalid { reason }`: the data is not a picture; the row shows the reason
 
-**`image`** draws in the background. It receives all of the data (up to 256 MiB), `max_width`
-(4096) and `max_pixels` (32 Mi). Return `ImageOutput::Image(Image::new(width, height, format,
-pixels))`, or `Invalid { reason }`:
+`image` draws in the background. It receives all of the data (up to 256 MiB), `max_width`
+(4096) and `max_pixels` (32 megapixels). Return
+`ImageOutput::Image(Image::new(width, height, format, pixels))`, or `Invalid { reason }`:
 
 - `pixels`: row by row from the top left, with no padding
 - `format`: `PixelFormat::Rgba8`, `Rgb8` or `Gray8`
@@ -353,25 +355,28 @@ multiple of eight columns; other control characters are dropped.
 
 A type shown as `ShownAs::Graph` is a control-flow graph: boxes of lines joined by arrows, which the
 user can pan, zoom and rearrange. `graph` runs in the background and receives the first 64 KiB of
-the data and `max_lines` (4096). Return `GraphOutput::new(blocks, edges, end_bit_addr)`:
+the data and `max_lines` (4096). The Data Types pane also calls it while drawing, on at most the
+first 1 KiB of the selection, with the [drawing limits](#limits). Return
+`GraphOutput::new(blocks, edges, end_bit_addr)`:
 
 - `blocks`: the boxes, in address order, each entered only at its first line. `Block::new(lines)`
   takes `Line::new(bit_addr, text)`s, each at its own bit, with an optional `.with_detail(…)`
   column, such as a mnemonic and its operands.
 - `edges`: `Edge::new(from, to, kind)` between block indices. `Taken` and `NotTaken` leave a
   conditional branch, `Jump` an unconditional one, and `Fallthrough` runs into the next block.
-- `end_bit_addr`: just past the last line.
+- `end_bit_addr`: the bit address right after the last line.
 
-Lines must lie inside the input, in order, with at least one per block, at most `max_lines` in all
-and at most 4 edges each (`check::EDGES_PER_LINE`); otherwise no graph is shown (`check::graph`).
+Lines must lie inside the input, in order, each at its own bit, with at least one per block and
+at most `max_lines` in all. The graph may have at most 4 edges for each of its lines
+(`check::EDGES_PER_LINE`). Otherwise no graph is shown (`check::graph`).
 Edges to missing blocks are dropped. A graph that ends before the data does is shown cut off.
 
 ## Typing values
 
-With `Encode`, editing or inserting a cell opens a prompt, prefilled with the cell's text. `encode`
-turns the text into bits. When replacing a cell, it must return exactly as many bits as the cell
-holds, and `bit_count` must fit in `bytes` (`check::encoded`). Return `Err` to reject the text; the
-message shows under the prompt. Without `Encode`, the type is read-only.
+With `Encode`, replacing or inserting a cell opens a prompt; when replacing, it starts with the
+cell's text. `encode` turns the text into bits. When replacing a cell, it must return exactly as
+many bits as the cell holds, and `bit_count` must fit in `bytes` (`check::encoded`). Return `Err` to
+reject the text; the message shows under the prompt. Without `Encode`, the type is read-only.
 
 Two optional metadata fields guide the user and require `Encode`:
 
@@ -385,17 +390,17 @@ Two optional metadata fields guide the user and require `Encode`:
 
 Return `Err` only for bugs; data in another format is a normal answer:
 
-- **The data is not your format**: return `Invalid { reason }` from `image_size`, `image` and
-  `text`, or cells that say so from `render`.
-- **The plugin failed**: return `Err`. BitPrism logs it and shows a warning sign on the row. Answers
+- The data is not your format: return `Invalid { reason }` from `image_size`, `image` and `text`,
+  or cells that say so from `render`.
+- The plugin failed: return `Err`. BitPrism logs it and shows a warning sign on the row. Answers
   that break the rules (see [Testing](#testing)) are treated the same way.
-- **The user typed an invalid value**: `encode` returns `Err`, shown under the prompt.
+- The user typed an invalid value: `encode` returns `Err`, shown under the prompt.
 
 `?` converts any error type; `Err("…".into())` or `Err(format!(…).into())` returns a message.
 
 ## Testing
 
-Outside WebAssembly, `export!` generates nothing, so `cargo test` calls the traits directly. Build
+Outside WebAssembly, `export!` writes no exports, so `cargo test` calls the traits directly. Build
 inputs with `new` and setters; they start at bit 0, with no variant and no limits until set:
 
 ```rust
@@ -458,12 +463,16 @@ mod tests {
 
 ## Limits
 
-| Calls | Time | Memory | When exceeded |
-|-------|------|--------|---------------|
-| `metadata`, `render`, `encode`, `image_size` | 80 ms per call, 500 ms per 2 s | 64 MiB | the plugin is disabled until reloaded |
-| `measure`, `links` | 5 s | 64 MiB | that scan fails and its data shows as bytes |
-| `graph` | 5 s | 64 MiB | no graph is shown |
+| Calls | Time | Memory | When a call takes too long |
+|-------|------|--------|----------------------------|
+| `metadata`, when the plugin loads | 80 ms | 64 MiB | the plugin does not load |
+| While drawing: `render`, `encode`, `image_size`, `measure` on data under 16 KiB, `graph` in the Data Types pane | 80 ms per call, 500 ms per 2 s in all | 64 MiB | the plugin is disabled until reloaded |
+| `measure` in the background | 5 s | 64 MiB | that chunk shows as bytes |
+| `links` | 5 s | 64 MiB | the scan stops; links found so far stay |
+| `graph` in the background | 5 s | 64 MiB | no graph is shown |
 | `image`, `text` | 5 s | 1 GiB | the row shows why |
+
+A call that runs out of memory fails like one that returns `Err`.
 
 ## Logging
 
@@ -473,10 +482,10 @@ dropped. In tests, all five print to stderr.
 
 ## Versions
 
-- **Releases** of `plugin_api` follow semantic versioning and are tagged `vX.Y.Z`. Minor releases
-  add helpers without breaking code; major releases may break it. Protocol changes only ship in
-  major releases.
-- **The protocol version**, `API_VERSION`, is what a plugin reports as `api_version`. BitPrism loads
+- Releases of `plugin_api` follow semantic versioning and are tagged `vX.Y.Z`. Minor releases add
+  helpers without breaking code; major releases may break it. Protocol changes only ship in major
+  releases.
+- The protocol version, `API_VERSION`, is what a plugin reports as `api_version`. BitPrism loads
   plugins of its own protocol version and older ones it still supports; a newer plugin needs a newer
   BitPrism.
 
@@ -488,6 +497,12 @@ plugin's protocol version. To upgrade, change the tag and fix what the compiler 
 | 1.2.0 | 1 | `check::measured` and `check::links` refuse a chunk read to nothing; `Broken::ImageSize` |
 | 1.1.0 | 1 | `check::Exported` documented; `check::exports` refuses typing hints without `encode` |
 | 1.0.0 | 1 | First release |
+
+## Plugins that come with BitPrism
+
+BitPrism comes with two plugins, Asm and Images, in a `plugins` folder next to the program (in
+the app bundle's `Resources` on macOS). Each is installed once, on the first start that finds it,
+and is a normal plugin from then on: uninstalling removes it for good.
 
 ## License
 
